@@ -10,6 +10,7 @@
 
 // local includes
 #include "audio.h"
+#include "playnow.h"
 #include "config.h"
 #include "globals.h"
 #include "logging.h"
@@ -164,6 +165,11 @@ namespace audio {
     std::string *sink = &ref->sink.host;
     if (!config::audio.sink.empty()) {
       sink = &config::audio.sink;
+    }
+    // PlayNow: the PC output device chosen for streaming sound (PlayNow app or PlayNow PC)
+    std::string playnow_sink = playnow::audio_device();
+    if (!playnow_sink.empty() && config.flags[config_t::HOST_AUDIO]) {
+      sink = &playnow_sink;
     }
 
     // Prefer the virtual sink if host playback is disabled or there's no other sink

@@ -338,6 +338,7 @@ int main(int argc, char *argv[]) {
 
   // PlayNow: write config/playnow-status.json (state "idle") so PlayNow PC sees the host is up
   playnow::init();
+  playnow::start_echo();
 
   // If any of the following fail, we log an error and continue event though sunshine will not function correctly.
   // This allows access to the UI to fix configuration problems or view the logs.
@@ -466,6 +467,7 @@ int main(int argc, char *argv[]) {
   configThread.join();
   rtspThread.join();
 
+  playnow::stop_echo();
   playnow::shutdown();
 
   task_pool.stop();

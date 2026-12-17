@@ -20,6 +20,9 @@
 #include "process.h"  // boost.process v1 (child, environment) in the order platform/common.h expects
 
 #include <algorithm>
+#include <atomic>
+#include <cstring>
+#include <thread>
 #include <cctype>
 #include <chrono>
 #include <ctime>
@@ -453,5 +456,238 @@ namespace playnow {
     std::fclose(file);
     fs::remove(tmp, ec);
     return code;
+  }
+}  // namespace playnow
+
+// ── Streaming sound ──
+#ifdef _WIN32
+  #include <mmdeviceapi.h>
+#endif
+#include "audio.h"
+#include "network.h"
+#include "rtsp.h"
+
+namespace playnow {
+  namespace {
+    std::mutex audio_mutex;
+    std::string a_mode, a_device;
+    bool a_loaded = false;
+
+    fs::path audio_file() { return platf::appdata() / "playnow-audio.json"; }
+
+    void load_audio_locked() {
+      if (a_loaded) return;
+      a_loaded = true;
+      try {
+        std::ifstream in(audio_file());
+        if (!in) return;
+        auto j = nlohmann::json::parse(in);
+        a_mode = j.value("mode", "");
+        a_device = j.value("device", "");
+      } catch (...) {
+      }
+    }
+
+#ifdef _WIN32
+    std::string utf8(const wchar_t *w) {
+      if (!w) return {};
+      int n = WideCharToMultiByte(CP_UTF8, 0, w, -1, nullptr, 0, nullptr, nullptr);
+      std::string s(n > 0 ? n - 1 : 0, '\0');
+      if (n > 1) WideCharToMultiByte(CP_UTF8, 0, w, -1, s.data(), n, nullptr, nullptr);
+      return s;
+    }
+
+    /** Active output devices: id, friendly name, default flag. */
+    nlohmann::json list_outputs() {
+      nlohmann::json out = nlohmann::json::array();
+      HRESULT co = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+      IMMDeviceEnumerator *en = nullptr;
+      if (SUCCEEDED(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL, __uuidof(IMMDeviceEnumerator), (void **) &en)) && en) {
+        std::string def;
+        IMMDevice *d = nullptr;
+        if (SUCCEEDED(en->GetDefaultAudioEndpoint(eRender, eConsole, &d)) && d) {
+          LPWSTR id = nullptr;
+          if (SUCCEEDED(d->GetId(&id))) { def = utf8(id); CoTaskMemFree(id); }
+          d->Release();
+        }
+        IMMDeviceCollection *col = nullptr;
+        if (SUCCEEDED(en->EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE, &col)) && col) {
+          UINT n = 0;
+          col->GetCount(&n);
+          static const PROPERTYKEY friendly = {{0xa45c254e, 0xdf1c, 0x4efd, {0x80, 0x20, 0x67, 0xd1, 0x46, 0xa8, 0x50, 0xe0}}, 14};
+          for (UINT i = 0; i < n; i++) {
+            IMMDevice *dev = nullptr;
+            if (FAILED(col->Item(i, &dev)) || !dev) continue;
+            LPWSTR id = nullptr;
+            std::string sid, name;
+            if (SUCCEEDED(dev->GetId(&id))) { sid = utf8(id); CoTaskMemFree(id); }
+            IPropertyStore *ps = nullptr;
+            if (SUCCEEDED(dev->OpenPropertyStore(STGM_READ, &ps)) && ps) {
+              PROPVARIANT v;
+              PropVariantInit(&v);
+              if (SUCCEEDED(ps->GetValue(friendly, &v)) && v.vt == VT_LPWSTR) name = utf8(v.pwszVal);
+              PropVariantClear(&v);
+              ps->Release();
+            }
+            dev->Release();
+            if (sid.empty()) continue;
+            out.push_back({{"id", sid}, {"name", name.empty() ? sid : name}, {"default", sid == def}});
+          }
+          col->Release();
+        }
+        en->Release();
+      }
+      if (SUCCEEDED(co)) CoUninitialize();
+      return out;
+    }
+#else
+    nlohmann::json list_outputs() { return nlohmann::json::array(); }
+#endif
+
+    /** Re-point the running stream's sound at once (the capture follows the Windows default device). */
+    void apply_now(const std::string &mode, const std::string &device) {
+      if (rtsp_stream::session_count() <= 0) return;
+      try {
+        auto ref = audio::get_audio_ctx_ref();
+        if (!ref || !ref->control) return;
+        std::string target;
+        if (mode == "phone") {
+          auto info = ref->control->sink_info();
+          if (info && info->null) target = info->null->stereo;
+        } else if (mode == "pcdevice" && !device.empty()) {
+          target = device;
+        } else {
+          target = ref->sink.host;  // the default device from before the stream
+        }
+        if (target.empty()) return;
+        if (!ref->control->set_sink(target)) ref->restore_sink = target != ref->sink.host;
+        BOOST_LOG(info) << "PlayNow: streaming sound now on ["sv << target << ']';
+      } catch (...) {
+      }
+    }
+  }  // namespace
+
+  nlohmann::json audio_state() {
+    std::lock_guard lg {audio_mutex};
+    load_audio_locked();
+    nlohmann::json j;
+    j["mode"] = a_mode.empty() ? "phone" : a_mode;
+    j["chosen"] = !a_mode.empty();
+    j["device"] = a_device;
+    j["devices"] = list_outputs();
+    bool virt = false;
+    try {
+      if (auto c = platf::audio_control()) {
+        auto info = c->sink_info();
+        virt = info && info->null.has_value();
+      }
+    } catch (...) {
+    }
+    j["virtual"] = virt;
+    j["streaming"] = rtsp_stream::session_count() > 0;
+    return j;
+  }
+
+  bool set_audio(const std::string &mode, const std::string &device, std::string &err) {
+    if (mode != "phone" && mode != "pc" && mode != "pcdevice" && mode != "both") {
+      err = "mode must be phone, pc, pcdevice or both";
+      return false;
+    }
+    if (mode == "pcdevice" && device.empty()) {
+      err = "pick a PC output device";
+      return false;
+    }
+    if (device.size() > 512) {
+      err = "device id too long";
+      return false;
+    }
+    {
+      std::lock_guard lg {audio_mutex};
+      load_audio_locked();
+      a_mode = mode;
+      if (!device.empty() || mode != "pcdevice") a_device = mode == "pcdevice" ? device : (mode == "both" ? device : "");
+      try {
+        std::ofstream out(audio_file(), std::ios::binary | std::ios::trunc);
+        out << nlohmann::json {{"mode", a_mode}, {"device", a_device}}.dump();
+      } catch (...) {
+      }
+    }
+    apply_now(mode, device);
+    return true;
+  }
+
+  bool audio_host(bool client_flag) {
+    std::lock_guard lg {audio_mutex};
+    load_audio_locked();
+    if (a_mode.empty()) return client_flag;
+    return a_mode != "phone";
+  }
+
+  std::string audio_device() {
+    std::lock_guard lg {audio_mutex};
+    load_audio_locked();
+    return (a_mode == "pcdevice" || a_mode == "both") ? a_device : std::string {};
+  }
+
+  // ── UDP echo for the connection test ──
+  namespace {
+    std::atomic<bool> echo_run {false};
+    std::thread echo_thread;
+#ifdef _WIN32
+    SOCKET echo_sock = INVALID_SOCKET;
+#endif
+  }  // namespace
+
+  void start_echo() {
+#ifdef _WIN32
+    if (echo_run.exchange(true)) return;
+    WSADATA wsa;
+    WSAStartup(MAKEWORD(2, 2), &wsa);
+    echo_sock = socket(AF_INET6, SOCK_DGRAM, IPPROTO_UDP);
+    if (echo_sock == INVALID_SOCKET) { echo_run = false; return; }
+    DWORD off = 0;
+    setsockopt(echo_sock, IPPROTO_IPV6, IPV6_V6ONLY, (const char *) &off, sizeof(off));
+    sockaddr_in6 addr {};
+    addr.sin6_family = AF_INET6;
+    addr.sin6_addr = in6addr_any;
+    addr.sin6_port = htons(net::map_port(ECHO_PORT_OFFSET));
+    if (bind(echo_sock, (sockaddr *) &addr, sizeof(addr)) != 0) {
+      BOOST_LOG(warning) << "PlayNow: connection test port busy: "sv << net::map_port(ECHO_PORT_OFFSET);
+      closesocket(echo_sock);
+      echo_sock = INVALID_SOCKET;
+      echo_run = false;
+      return;
+    }
+    echo_thread = std::thread([] {
+      char buf[1500];
+      auto window = std::chrono::steady_clock::now();
+      int sent = 0;
+      while (echo_run) {
+        sockaddr_storage from {};
+        int fl = sizeof(from);
+        int n = recvfrom(echo_sock, buf, sizeof(buf), 0, (sockaddr *) &from, &fl);
+        if (n <= 0) {
+          if (!echo_run) break;
+          continue;
+        }
+        // Only PlayNow test packets, answered with the same size (no amplification), at most 3000 a second
+        if (n < 8 || n > 1400 || std::memcmp(buf, "PNSPEED1", 8) != 0) continue;
+        auto now = std::chrono::steady_clock::now();
+        if (now - window > std::chrono::seconds(1)) { window = now; sent = 0; }
+        if (++sent > 3000) continue;
+        sendto(echo_sock, buf, n, 0, (sockaddr *) &from, fl);
+      }
+    });
+    BOOST_LOG(info) << "PlayNow: connection test on UDP "sv << net::map_port(ECHO_PORT_OFFSET);
+#endif
+  }
+
+  void stop_echo() {
+#ifdef _WIN32
+    if (!echo_run.exchange(false)) return;
+    if (echo_sock != INVALID_SOCKET) closesocket(echo_sock);
+    echo_sock = INVALID_SOCKET;
+    if (echo_thread.joinable()) echo_thread.join();
+#endif
   }
 }  // namespace playnow

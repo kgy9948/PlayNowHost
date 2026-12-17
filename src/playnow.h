@@ -59,6 +59,24 @@ namespace playnow {
   /** The running app was terminated. */
   void session_stopped();
 
+  // ── Streaming sound (where the PC's sound plays while streaming) ──
+  // mode: "phone" (PC goes silent when a virtual speaker exists), "pc" (PC default device only, the phone mutes),
+  //       "pcdevice" (another PC output device, the phone mutes), "both" (PC and phone). "" = follow the client.
+  /** {mode, device, devices:[{id,name,default}], virtual, streaming} */
+  nlohmann::json audio_state();
+  /** Save the choice and apply it at once when a stream is running. Returns false with err for a bad value. */
+  bool set_audio(const std::string &mode, const std::string &device, std::string &err);
+  /** host_audio flag for a new session (client's own flag unless a mode was chosen). */
+  bool audio_host(bool client_flag);
+  /** PC output device to play on while streaming ("" = the PC's default). */
+  std::string audio_device();
+
+  // ── Connection test ──
+  /** UDP echo for the PlayNow connection test (latency, jitter, packet loss), on the base port + 25. */
+  void start_echo();
+  void stop_echo();
+  constexpr int ECHO_PORT_OFFSET = 25;
+
   /**
    * Now apps installed on this PC: folders that hold both `<Name>.com` (the Now-series CLI) and `<Name>.exe`.
    * @return JSON array of { "name", "dir" }.

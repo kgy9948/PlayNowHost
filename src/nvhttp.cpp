@@ -1243,7 +1243,7 @@ namespace nvhttp {
       }
     }
 
-    host_audio = util::from_view(get_arg(args, "localAudioPlayMode"));
+    host_audio = playnow::audio_host(util::from_view(get_arg(args, "localAudioPlayMode")));
     auto launch_session = make_launch_session(host_audio, is_input_only, args, named_cert_p);
 
     auto encryption_mode = net::encryption_mode_for_address(request->remote_endpoint().address());
@@ -1400,7 +1400,7 @@ namespace nvhttp {
     // no active sessions we could be interfering with.
     const bool no_active_sessions {rtsp_stream::session_count() == 0};
     if (no_active_sessions && args.find("localAudioPlayMode"s) != std::end(args)) {
-      host_audio = util::from_view(get_arg(args, "localAudioPlayMode"));
+      host_audio = playnow::audio_host(util::from_view(get_arg(args, "localAudioPlayMode")));
     }
     auto launch_session = make_launch_session(host_audio, false, args, named_cert_p);
 
@@ -1554,6 +1554,69 @@ namespace nvhttp {
     headers.emplace("Content-Type", "application/json; charset=utf-8");
     response->write(SimpleWeb::StatusCode::success_ok, out.dump(), headers);
     response->close_connection_after_response = true;
+  }
+
+
+  void playnowJson(resp_https_t &response, const nlohmann::json &out, SimpleWeb::StatusCode code = SimpleWeb::StatusCode::success_ok) {
+    SimpleWeb::CaseInsensitiveMultimap headers;
+    headers.emplace("Content-Type", "application/json; charset=utf-8");
+    response->write(code, out.dump(), headers);
+  }
+
+  /** GET /playnow/audio[?mode=..&device=..]: streaming sound choice (paired devices). */
+  void playnowAudio(resp_https_t response, req_https_t request) {
+    print_req<SunshineHTTPS>(request);
+    auto named_cert_p = get_verified_cert(request);
+    if (!named_cert_p || !(named_cert_p->perm & PERM::launch)) {
+      playnowJson(response, {{"error", "permission"}}, SimpleWeb::StatusCode::client_error_forbidden);
+      return;
+    }
+    auto args = request->parse_query_string();
+    auto mode = get_arg(args, "mode", "");
+    if (!mode.empty()) {
+      std::string err;
+      if (!playnow::set_audio(mode, get_arg(args, "device", ""), err)) {
+        playnowJson(response, {{"error", err}}, SimpleWeb::StatusCode::client_error_bad_request);
+        return;
+      }
+    }
+    playnowJson(response, playnow::audio_state());
+  }
+
+  /** GET /playnow/ping: tiny answer for latency. */
+  void playnowPing(resp_https_t response, req_https_t request) {
+    auto named_cert_p = get_verified_cert(request);
+    if (!named_cert_p) {
+      response->write(SimpleWeb::StatusCode::client_error_forbidden);
+      return;
+    }
+    playnowJson(response, {{"ok", true}, {"echo_port", net::map_port(playnow::ECHO_PORT_OFFSET)}});
+  }
+
+  /** GET /playnow/speed?kb=N: N KB (at most 16 MB) for the download test. */
+  void playnowSpeed(resp_https_t response, req_https_t request) {
+    auto named_cert_p = get_verified_cert(request);
+    if (!named_cert_p) {
+      response->write(SimpleWeb::StatusCode::client_error_forbidden);
+      return;
+    }
+    auto args = request->parse_query_string();
+    long kb = 1024;
+    try { kb = std::stol(get_arg(args, "kb", "1024")); } catch (...) {}
+    kb = std::clamp(kb, 1L, 16384L);
+    static const std::string block = [] {
+      std::string b(64 * 1024, '\0');
+      uint32_t x = 2463534242u;
+      for (auto &c : b) { x ^= x << 13; x ^= x >> 17; x ^= x << 5; c = (char) (x & 0xFF); }
+      return b;
+    }();
+    std::string body;
+    body.reserve(kb * 1024);
+    while ((long) body.size() < kb * 1024) body.append(block, 0, std::min<size_t>(block.size(), kb * 1024 - body.size()));
+    SimpleWeb::CaseInsensitiveMultimap headers;
+    headers.emplace("Content-Type", "application/octet-stream");
+    headers.emplace("Cache-Control", "no-store");
+    response->write(SimpleWeb::StatusCode::success_ok, body, headers);
   }
 
   void getClipboard(resp_https_t response, req_https_t request) {
@@ -1761,6 +1824,9 @@ namespace nvhttp {
     https_server.resource["^/cancel$"]["GET"] = cancel;
     https_server.resource["^/actions/clipboard$"]["GET"] = getClipboard;
     https_server.resource["^/playnow/now$"]["GET"] = playnowNow;
+    https_server.resource["^/playnow/audio$"]["GET"] = playnowAudio;
+    https_server.resource["^/playnow/ping$"]["GET"] = playnowPing;
+    https_server.resource["^/playnow/speed$"]["GET"] = playnowSpeed;
     https_server.resource["^/actions/clipboard$"]["POST"] = setClipboard;
 
     https_server.config.reuse_address = true;

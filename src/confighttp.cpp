@@ -1302,6 +1302,31 @@ namespace confighttp {
     }
   }
 
+  /** GET / POST {mode, device} /api/playnow/audio: streaming sound choice for PlayNow PC (this PC + local token). */
+  void playnowAudio(resp_https_t response, req_https_t request) {
+    auto address = net::addr_to_normalized_string(request->remote_endpoint().address());
+    auto it = request->header.find("X-PlayNow-Token");
+    if (net::from_address(address) != net::PC || it == request->header.end() || playnow::local_token().empty() || it->second != playnow::local_token()) {
+      bad_request(response, request, "PlayNow PC only");
+      return;
+    }
+    try {
+      if (request->method == "POST") {
+        std::stringstream ss;
+        ss << request->content.rdbuf();
+        auto in = nlohmann::json::parse(ss.str());
+        std::string err;
+        if (!playnow::set_audio(in.value("mode", ""), in.value("device", ""), err)) {
+          bad_request(response, request, err.c_str());
+          return;
+        }
+      }
+      send_response(response, playnow::audio_state());
+    } catch (std::exception &e) {
+      bad_request(response, request, e.what());
+    }
+  }
+
   void savePin(resp_https_t response, req_https_t request) {
     if (!validateContentType(response, request, "application/json") || !authenticate(response, request)) {
       return;
@@ -1735,6 +1760,8 @@ namespace confighttp {
     server.resource["^/api/login"]["POST"] = login;
     server.resource["^/api/pin$"]["POST"] = savePin;
     server.resource["^/api/playnow/pin$"]["POST"] = playnowPin;
+    server.resource["^/api/playnow/audio$"]["GET"] = playnowAudio;
+    server.resource["^/api/playnow/audio$"]["POST"] = playnowAudio;
     server.resource["^/api/otp$"]["POST"] = getOTP;
     server.resource["^/api/apps$"]["GET"] = getApps;
     server.resource["^/api/apps$"]["POST"] = saveApp;
