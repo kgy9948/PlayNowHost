@@ -1,6 +1,10 @@
 /**
  * @file tools/sunshinesvc.cpp
- * @brief Handles launching Sunshine.exe into user sessions as SYSTEM
+ * @brief Handles launching playnowhost.exe into user sessions as SYSTEM
+ *
+ * PlayNow Host changes: crash back-off (a host that keeps crashing right after start is retried with a growing
+ * delay instead of a tight loop) and `config\service-state.json`, which the PlayNow Host UI reads to explain
+ * restarts and exit codes.
  */
 #define WIN32_LEAN_AND_MEAN
 #include <format>
@@ -18,7 +22,45 @@ SERVICE_STATUS service_status;
 HANDLE stop_event;
 HANDLE session_change_event;
 
-#define SERVICE_NAME "ApolloService"
+#define SERVICE_NAME "PlayNowHostService"
+
+// Restart bookkeeping shown in the PlayNow Host UI
+static unsigned long g_restarts = 0;
+static unsigned long g_fast_failures = 0;
+static DWORD g_last_exit_code = 0;
+static SYSTEMTIME g_last_exit_time = {};
+static SYSTEMTIME g_last_start_time = {};
+
+static std::wstring IsoTime(const SYSTEMTIME &t) {
+  if (t.wYear == 0) {
+    return L"";
+  }
+  return std::format(L"{:04}-{:02}-{:02}T{:02}:{:02}:{:02}", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond);
+}
+
+// Writes <install>\config\service-state.json (best effort)
+static void WriteServiceState(const wchar_t *state) {
+  WCHAR path[MAX_PATH];
+  GetModuleFileNameW(nullptr, path, _countof(path));
+  std::wstring dir = path;
+  // ...\tools\sunshinesvc.exe -> ...\config
+  dir = dir.substr(0, dir.find_last_of(L'\\'));
+  dir = dir.substr(0, dir.find_last_of(L'\\')) + L"\\config";
+  CreateDirectoryW(dir.c_str(), nullptr);
+  auto json = std::format(
+    L"{{\n  \"service\": \"" SERVICE_NAME "\",\n  \"state\": \"{}\",\n  \"restarts\": {},\n  \"fast_failures\": {},\n"
+    L"  \"last_exit_code\": {},\n  \"last_exit\": \"{}\",\n  \"last_start\": \"{}\"\n}}\n",
+    state, g_restarts, g_fast_failures, g_last_exit_code, IsoTime(g_last_exit_time), IsoTime(g_last_start_time));
+  int len = WideCharToMultiByte(CP_UTF8, 0, json.c_str(), (int) json.size(), nullptr, 0, nullptr, nullptr);
+  std::string utf8(len, '\0');
+  WideCharToMultiByte(CP_UTF8, 0, json.c_str(), (int) json.size(), utf8.data(), len, nullptr, nullptr);
+  auto file = CreateFileW((dir + L"\\service-state.json").c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr, CREATE_ALWAYS, 0, nullptr);
+  if (file != INVALID_HANDLE_VALUE) {
+    DWORD written;
+    WriteFile(file, utf8.data(), (DWORD) utf8.size(), &written, nullptr);
+    CloseHandle(file);
+  }
+}
 
 DWORD WINAPI HandlerEx(DWORD dwControl, DWORD dwEventType, LPVOID lpEventData, LPVOID lpContext) {
   switch (dwControl) {
@@ -264,13 +306,17 @@ VOID WINAPI ServiceMain(DWORD dwArgc, LPTSTR *lpszArgv) {
     UpdateProcThreadAttribute(startup_info.lpAttributeList, 0, PROC_THREAD_ATTRIBUTE_JOB_LIST, &job_handle, sizeof(job_handle), nullptr, nullptr);
 
     PROCESS_INFORMATION process_info;
-    if (!CreateProcessAsUserW(console_token, L"Sunshine.exe", nullptr, nullptr, nullptr, TRUE, CREATE_UNICODE_ENVIRONMENT | CREATE_NO_WINDOW | EXTENDED_STARTUPINFO_PRESENT, nullptr, nullptr, (LPSTARTUPINFOW) &startup_info, &process_info)) {
+    GetLocalTime(&g_last_start_time);
+    auto started_at = GetTickCount64();
+    if (!CreateProcessAsUserW(console_token, L"playnowhost.exe", nullptr, nullptr, nullptr, TRUE, CREATE_UNICODE_ENVIRONMENT | CREATE_NO_WINDOW | EXTENDED_STARTUPINFO_PRESENT, nullptr, nullptr, (LPSTARTUPINFOW) &startup_info, &process_info)) {
       CloseHandle(console_token);
       CloseHandle(job_handle);
       continue;
     }
+    WriteServiceState(L"running");
 
     bool still_running;
+    bool crashed = false;
     do {
       // Wait for the stop event to be set, Sunshine.exe to terminate, or the console session to change
       const HANDLE wait_objects[] = {stop_event, process_info.hProcess, session_change_event};
@@ -301,6 +347,18 @@ VOID WINAPI ServiceMain(DWORD dwArgc, LPTSTR *lpszArgv) {
             if (GetExitCodeProcess(process_info.hProcess, &exit_code) && exit_code == ERROR_SHUTDOWN_IN_PROGRESS) {
               // Sunshine is asking for us to shut down, so gracefully stop ourselves.
               SetEvent(stop_event);
+            } else {
+              // Exited on its own (crash or restart request): remember it for the UI
+              g_restarts++;
+              g_last_exit_code = exit_code;
+              GetLocalTime(&g_last_exit_time);
+              crashed = exit_code != 0;
+              if (GetTickCount64() - started_at < 30000 && crashed) {
+                g_fast_failures++;
+              } else {
+                g_fast_failures = 0;
+              }
+              WriteServiceState(L"restarting");
             }
             still_running = false;
             break;
@@ -312,7 +370,17 @@ VOID WINAPI ServiceMain(DWORD dwArgc, LPTSTR *lpszArgv) {
     CloseHandle(process_info.hProcess);
     CloseHandle(console_token);
     CloseHandle(job_handle);
+
+    // Back off when the host keeps crashing right after start (3 s, 6 s, 12 s ... up to 60 s)
+    if (crashed && g_fast_failures > 1) {
+      DWORD delay = 3000u << (g_fast_failures - 1 > 4 ? 4 : g_fast_failures - 1);
+      if (delay > 60000) {
+        delay = 60000;
+      }
+      WaitForSingleObject(stop_event, delay);
+    }
   }
+  WriteServiceState(L"stopped");
 
   // Let SCM know we've stopped
   service_status.dwCurrentState = SERVICE_STOPPED;

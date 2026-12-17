@@ -20,6 +20,7 @@
 
 // local includes
 #include "config.h"
+#include "playnow.h"
 #include "entry_handler.h"
 #include "file_handler.h"
 #include "logging.h"
@@ -1088,6 +1089,7 @@ namespace config {
   }
 
   void apply_config(std::unordered_map<std::string, std::string> &&vars) {
+    playnow::apply_config(vars);
 #ifndef __ANDROID__
     // TODO: Android can possibly support this
     if (!fs::exists(stream.file_apps.c_str())) {
@@ -1479,7 +1481,7 @@ namespace config {
     // so that service instance will do the work instead.
 
     if (!config_loaded && !shortcut_launch) {
-      BOOST_LOG(fatal) << "To relaunch Apollo successfully, use the shortcut in the Start Menu. Do not run sunshine.exe manually."sv;
+      BOOST_LOG(fatal) << "To relaunch PlayNow Host, use the Start Menu shortcut or restart PlayNowHostService. Do not run playnowhost.exe manually."sv;
       std::this_thread::sleep_for(10s);
 #else
     if (!config_loaded) {

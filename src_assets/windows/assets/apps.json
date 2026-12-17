@@ -2,6 +2,13 @@
   "env": {},
   "apps": [
     {
+      "name": "PlayNow",
+      "image-path": "desktop.png",
+      "auto-detach": true,
+      "wait-all": true,
+      "allow-client-commands": true
+    },
+    {
       "name": "Desktop",
       "image-path": "desktop.png",
       "allow-client-commands": false

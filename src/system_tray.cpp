@@ -10,10 +10,10 @@
     #include <accctrl.h>
     #include <aclapi.h>
     #include "platform/windows/utils.h"
-    #define TRAY_ICON WEB_DIR "images/apollo.ico"
-    #define TRAY_ICON_PLAYING WEB_DIR "images/apollo-playing.ico"
-    #define TRAY_ICON_PAUSING WEB_DIR "images/apollo-pausing.ico"
-    #define TRAY_ICON_LOCKED WEB_DIR "images/apollo-locked.ico"
+    #define TRAY_ICON WEB_DIR "images/playnowhost.ico"
+    #define TRAY_ICON_PLAYING WEB_DIR "images/playnowhost-playing.ico"
+    #define TRAY_ICON_PAUSING WEB_DIR "images/playnowhost-pausing.ico"
+    #define TRAY_ICON_LOCKED WEB_DIR "images/playnowhost-locked.ico"
   #elif defined(__linux__) || defined(linux) || defined(__linux)
     #define TRAY_ICON SUNSHINE_TRAY_PREFIX "-tray"
     #define TRAY_ICON_PLAYING SUNSHINE_TRAY_PREFIX "-playing"
@@ -115,7 +115,7 @@ namespace system_tray {
     .menu =
       (struct tray_menu[]) {
         // todo - use boost/locale to translate menu strings
-        { .text = "Open Apollo", .cb = tray_open_ui_cb },
+        { .text = "Open PlayNow Host", .cb = tray_open_ui_cb },
         { .text = "-" },
         // { .text = "-" },
         // { .text = "Donate",
@@ -448,10 +448,10 @@ namespace system_tray {
     }
 
   #ifdef _WIN32
-    std::string tmp_str = "Open Apollo (" + config::nvhttp.sunshine_name + ":" + std::to_string(net::map_port(confighttp::PORT_HTTPS)) + ")";
+    std::string tmp_str = "Open PlayNow Host (" + config::nvhttp.sunshine_name + ":" + std::to_string(net::map_port(confighttp::PORT_HTTPS)) + ")";
     static const std::string title_str = utf8ToAcp(tmp_str);
   #else
-    static const std::string title_str = "Open Apollo (" + config::nvhttp.sunshine_name + ":" + std::to_string(net::map_port(confighttp::PORT_HTTPS)) + ")";
+    static const std::string title_str = "Open PlayNow Host (" + config::nvhttp.sunshine_name + ":" + std::to_string(net::map_port(confighttp::PORT_HTTPS)) + ")";
   #endif
     tray.menu[0].text = title_str.c_str();
 

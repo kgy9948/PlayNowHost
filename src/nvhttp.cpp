@@ -29,6 +29,7 @@
 #include "logging.h"
 #include "network.h"
 #include "nvhttp.h"
+#include "playnow.h"
 #include "platform/common.h"
 #include "process.h"
 #include "rtsp.h"
@@ -451,7 +452,7 @@ namespace nvhttp {
       launch_session->fps = 60000; // 60fps * 1000 denominator
     }
 
-    launch_session->device_name = named_cert_p->name.empty() ? "ApolloDisplay"s : named_cert_p->name;
+    launch_session->device_name = named_cert_p->name.empty() ? "PlayNowDisplay"s : named_cert_p->name;
     launch_session->unique_id = named_cert_p->uuid;
     launch_session->perm = named_cert_p->perm;
     launch_session->enable_sops = util::from_view(get_arg(args, "sops", "0"));
@@ -899,6 +900,9 @@ namespace nvhttp {
 
     tree.put("root.<xmlattr>.status_code", 200);
     tree.put("root.hostname", config::nvhttp.sunshine_name);
+    // PlayNow Host: let PlayNow Android recognise this host and whether PlayNow PC is installed
+    tree.put("root.PlayNowHost", 1);
+    tree.put("root.PlayNowAvailable", playnow::find_exe().empty() ? 0 : 1);
 
     tree.put("root.appversion", VERSION);
     tree.put("root.GfeVersion", GFE_VERSION);

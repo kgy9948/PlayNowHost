@@ -39,6 +39,10 @@
 #include "process.h"
 #include "utility.h"
 #include "uuid.h"
+#include "playnow.h"
+#ifdef _WIN32
+  #include "platform/windows/misc.h"
+#endif
 
 #ifdef _WIN32
   #include "platform/windows/utils.h"
@@ -319,7 +323,7 @@ namespace confighttp {
 
     print_req(request);
 
-    std::string content = file_handler::read_file(WEB_DIR "pin.html");
+    std::string content = file_handler::read_file(WEB_DIR "index.html");
     SimpleWeb::CaseInsensitiveMultimap headers;
     headers.emplace("Content-Type", "text/html; charset=utf-8");
     headers.emplace("X-Frame-Options", "DENY");
@@ -339,7 +343,7 @@ namespace confighttp {
 
     print_req(request);
 
-    std::string content = file_handler::read_file(WEB_DIR "apps.html");
+    std::string content = file_handler::read_file(WEB_DIR "index.html");
     SimpleWeb::CaseInsensitiveMultimap headers;
     headers.emplace("Content-Type", "text/html; charset=utf-8");
     headers.emplace("X-Frame-Options", "DENY");
@@ -380,7 +384,7 @@ namespace confighttp {
 
     print_req(request);
 
-    std::string content = file_handler::read_file(WEB_DIR "config.html");
+    std::string content = file_handler::read_file(WEB_DIR "index.html");
     SimpleWeb::CaseInsensitiveMultimap headers;
     headers.emplace("Content-Type", "text/html; charset=utf-8");
     headers.emplace("X-Frame-Options", "DENY");
@@ -400,7 +404,7 @@ namespace confighttp {
 
     print_req(request);
 
-    std::string content = file_handler::read_file(WEB_DIR "password.html");
+    std::string content = file_handler::read_file(WEB_DIR "index.html");
     SimpleWeb::CaseInsensitiveMultimap headers;
     headers.emplace("Content-Type", "text/html; charset=utf-8");
     headers.emplace("X-Frame-Options", "DENY");
@@ -425,7 +429,7 @@ namespace confighttp {
       return;
     }
 
-    std::string content = file_handler::read_file(WEB_DIR "login.html");
+    std::string content = file_handler::read_file(WEB_DIR "index.html");
     SimpleWeb::CaseInsensitiveMultimap headers;
     headers.emplace("Content-Type", "text/html; charset=utf-8");
     headers.emplace("X-Frame-Options", "DENY");
@@ -446,7 +450,7 @@ namespace confighttp {
       return;
     }
 
-    std::string content = file_handler::read_file(WEB_DIR "welcome.html");
+    std::string content = file_handler::read_file(WEB_DIR "index.html");
     SimpleWeb::CaseInsensitiveMultimap headers;
     headers.emplace("Content-Type", "text/html; charset=utf-8");
     headers.emplace("X-Frame-Options", "DENY");
@@ -466,7 +470,7 @@ namespace confighttp {
 
     print_req(request);
 
-    std::string content = file_handler::read_file(WEB_DIR "troubleshooting.html");
+    std::string content = file_handler::read_file(WEB_DIR "index.html");
     SimpleWeb::CaseInsensitiveMultimap headers;
     headers.emplace("Content-Type", "text/html; charset=utf-8");
     headers.emplace("X-Frame-Options", "DENY");
@@ -482,7 +486,7 @@ namespace confighttp {
   void getFaviconImage(resp_https_t response, req_https_t request) {
     print_req(request);
 
-    std::ifstream in(WEB_DIR "images/apollo.ico", std::ios::binary);
+    std::ifstream in(WEB_DIR "images/playnowhost.ico", std::ios::binary);
     SimpleWeb::CaseInsensitiveMultimap headers;
     headers.emplace("Content-Type", "image/x-icon");
     headers.emplace("X-Frame-Options", "DENY");
@@ -501,7 +505,7 @@ namespace confighttp {
   void getApolloLogoImage(resp_https_t response, req_https_t request) {
     print_req(request);
 
-    std::ifstream in(WEB_DIR "images/logo-apollo-45.png", std::ios::binary);
+    std::ifstream in(WEB_DIR "images/playnowhost-45.png", std::ios::binary);
     SimpleWeb::CaseInsensitiveMultimap headers;
     headers.emplace("Content-Type", "image/png");
     headers.emplace("X-Frame-Options", "DENY");
@@ -1504,6 +1508,182 @@ namespace confighttp {
   /**
    * @brief Start the HTTPS server.
    */
+  // ── PlayNow Host additions ──────────────────────────────────────────────
+
+  namespace {
+    nlohmann::json read_json_file(const fs::path &path) {
+      try {
+        if (fs::exists(path)) {
+          auto text = file_handler::read_file(path.string().c_str());
+          return nlohmann::json::parse(text);
+        }
+      } catch (...) {
+      }
+      return nlohmann::json::object();
+    }
+
+#ifdef _WIN32
+    /** Service start type: "auto", "delayed-auto", "demand", "disabled", or "missing" / "unknown". */
+    nlohmann::json service_info() {
+      nlohmann::json j;
+      j["name"] = "PlayNowHostService";
+      SC_HANDLE scm = OpenSCManagerW(nullptr, nullptr, SC_MANAGER_CONNECT);
+      if (!scm) {
+        j["start"] = "unknown";
+        return j;
+      }
+      SC_HANDLE svc = OpenServiceW(scm, L"PlayNowHostService", SERVICE_QUERY_CONFIG | SERVICE_QUERY_STATUS);
+      if (!svc) {
+        j["start"] = "missing";
+        CloseServiceHandle(scm);
+        return j;
+      }
+      DWORD needed = 0;
+      QueryServiceConfigW(svc, nullptr, 0, &needed);
+      std::vector<BYTE> buf(needed ? needed : 1);
+      auto cfg = (LPQUERY_SERVICE_CONFIGW) buf.data();
+      if (QueryServiceConfigW(svc, cfg, needed, &needed)) {
+        switch (cfg->dwStartType) {
+          case SERVICE_AUTO_START:
+            {
+              SERVICE_DELAYED_AUTO_START_INFO delayed {};
+              DWORD n2;
+              bool is_delayed = QueryServiceConfig2W(svc, SERVICE_CONFIG_DELAYED_AUTO_START_INFO, (LPBYTE) &delayed, sizeof(delayed), &n2) && delayed.fDelayedAutostart;
+              j["start"] = is_delayed ? "delayed-auto" : "auto";
+              break;
+            }
+          case SERVICE_DEMAND_START:
+            j["start"] = "demand";
+            break;
+          case SERVICE_DISABLED:
+            j["start"] = "disabled";
+            break;
+          default:
+            j["start"] = "unknown";
+        }
+      }
+      // Recovery actions configured?
+      DWORD n3 = 0;
+      QueryServiceConfig2W(svc, SERVICE_CONFIG_FAILURE_ACTIONS, nullptr, 0, &n3);
+      if (n3) {
+        std::vector<BYTE> fbuf(n3);
+        if (QueryServiceConfig2W(svc, SERVICE_CONFIG_FAILURE_ACTIONS, fbuf.data(), n3, &n3)) {
+          auto fa = (LPSERVICE_FAILURE_ACTIONSW) fbuf.data();
+          j["recovery"] = fa->cActions > 0 && fa->lpsaActions && fa->lpsaActions[0].Type == SC_ACTION_RESTART;
+        }
+      }
+      SERVICE_STATUS status {};
+      if (QueryServiceStatus(svc, &status)) {
+        j["running"] = status.dwCurrentState == SERVICE_RUNNING;
+      }
+      CloseServiceHandle(svc);
+      CloseServiceHandle(scm);
+      return j;
+    }
+
+    /** Older hosts that would fight over the GameStream ports. */
+    nlohmann::json conflicting_services() {
+      nlohmann::json list = nlohmann::json::array();
+      SC_HANDLE scm = OpenSCManagerW(nullptr, nullptr, SC_MANAGER_CONNECT);
+      if (!scm) {
+        return list;
+      }
+      for (auto name : {L"ApolloService", L"SunshineService", L"sunshinesvc"}) {
+        SC_HANDLE svc = OpenServiceW(scm, name, SERVICE_QUERY_STATUS);
+        if (svc) {
+          SERVICE_STATUS status {};
+          if (QueryServiceStatus(svc, &status) && status.dwCurrentState == SERVICE_RUNNING) {
+            list.push_back(platf::to_utf8(name));
+          }
+          CloseServiceHandle(svc);
+        }
+      }
+      CloseServiceHandle(scm);
+      return list;
+    }
+#endif
+  }  // namespace
+
+  /**
+   * @brief Combined host status for the PlayNow Host UI: stream state, service health and PlayNow PC link.
+   */
+  void getPlayNowStatus(resp_https_t response, req_https_t request) {
+    if (!authenticate(response, request)) {
+      return;
+    }
+    nlohmann::json out;
+    out["status"] = true;
+    out["version"] = PROJECT_VERSION;
+    out["platform"] = SUNSHINE_PLATFORM;
+    out["name"] = config::nvhttp.sunshine_name;
+    out["stream"] = read_json_file(platf::appdata() / "playnow-status.json");
+    out["service_state"] = read_json_file(platf::appdata() / "service-state.json");
+    out["playnow_exe"] = playnow::find_exe();
+    out["home_mode"] = playnow::settings.home_mode;
+    out["match_resolution"] = playnow::settings.match_resolution;
+    out["web_port"] = net::map_port(PORT_HTTPS);
+    out["stream_port"] = net::map_port(0);
+#ifdef _WIN32
+    out["service"] = service_info();
+    out["conflicts"] = conflicting_services();
+    out["vdisplayStatus"] = (int) proc::vDisplayDriverStatus;
+#endif
+    send_response(response, out);
+  }
+
+  /**
+   * @brief Change how the service starts: {"start": "auto" | "delayed-auto" | "demand"} and repair recovery actions.
+   */
+  void setPlayNowService(resp_https_t response, req_https_t request) {
+    if (!validateContentType(response, request, "application/json") || !authenticate(response, request)) {
+      return;
+    }
+    print_req(request);
+    std::stringstream ss;
+    ss << request->content.rdbuf();
+    try {
+      auto input = nlohmann::json::parse(ss);
+      std::string start = input.value("start", "auto");
+#ifdef _WIN32
+      SC_HANDLE scm = OpenSCManagerW(nullptr, nullptr, SC_MANAGER_CONNECT);
+      SC_HANDLE svc = scm ? OpenServiceW(scm, L"PlayNowHostService", SERVICE_CHANGE_CONFIG) : nullptr;
+      if (!svc) {
+        if (scm) {
+          CloseServiceHandle(scm);
+        }
+        bad_request(response, request, "PlayNowHostService is not installed or access was denied");
+        return;
+      }
+      DWORD type = start == "demand" ? SERVICE_DEMAND_START : SERVICE_AUTO_START;
+      bool ok = ChangeServiceConfigW(svc, SERVICE_NO_CHANGE, type, SERVICE_NO_CHANGE, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr);
+      SERVICE_DELAYED_AUTO_START_INFO delayed {start == "delayed-auto"};
+      if (type == SERVICE_AUTO_START) {
+        ChangeServiceConfig2W(svc, SERVICE_CONFIG_DELAYED_AUTO_START_INFO, &delayed);
+      }
+      // Always (re)apply recovery: restart after 3 s, 5 s, 10 s; reset the counter daily
+      SC_ACTION actions[3] = {{SC_ACTION_RESTART, 3000}, {SC_ACTION_RESTART, 5000}, {SC_ACTION_RESTART, 10000}};
+      SERVICE_FAILURE_ACTIONSW fa {};
+      fa.dwResetPeriod = 86400;
+      fa.cActions = 3;
+      fa.lpsaActions = actions;
+      ChangeServiceConfig2W(svc, SERVICE_CONFIG_FAILURE_ACTIONS, &fa);
+      SERVICE_FAILURE_ACTIONS_FLAG flag {TRUE};
+      ChangeServiceConfig2W(svc, SERVICE_CONFIG_FAILURE_ACTIONS_FLAG, &flag);
+      CloseServiceHandle(svc);
+      CloseServiceHandle(scm);
+      if (!ok) {
+        bad_request(response, request, "Could not change the service start type");
+        return;
+      }
+#endif
+      nlohmann::json out;
+      out["status"] = true;
+      send_response(response, out);
+    } catch (std::exception &e) {
+      bad_request(response, request, e.what());
+    }
+  }
+
   void start() {
     auto shutdown_event = mail::man->event<bool>(mail::shutdown);
     auto port_https = net::map_port(PORT_HTTPS);
@@ -1553,6 +1733,8 @@ namespace confighttp {
     server.resource["^/api/clients/unpair$"]["POST"] = unpair;
     server.resource["^/api/clients/disconnect$"]["POST"] = disconnect;
     server.resource["^/api/covers/upload$"]["POST"] = uploadCover;
+    server.resource["^/api/playnow/status$"]["GET"] = getPlayNowStatus;
+    server.resource["^/api/playnow/service$"]["POST"] = setPlayNowService;
     server.resource["^/images/apollo.ico$"]["GET"] = getFaviconImage;
     server.resource["^/images/logo-apollo-45.png$"]["GET"] = getApolloLogoImage;
     server.resource["^/assets\\/.+$"]["GET"] = getNodeModules;

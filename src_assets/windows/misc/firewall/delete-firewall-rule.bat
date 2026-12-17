@@ -1,6 +1,4 @@
 @echo off
 
-set RULE_NAME=Apollo
-
-rem Delete the rule
-netsh advfirewall firewall delete rule name=%RULE_NAME%
+rem PlayNow Host: remove firewall rules (also the legacy Apollo name used by older builds)
+netsh advfirewall firewall delete rule name="PlayNow Host"

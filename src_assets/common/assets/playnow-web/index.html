@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en" data-theme="auto">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark light">
+  <title>PlayNow Host</title>
+  <link rel="icon" href="/assets/favicon.ico">
+  <link rel="stylesheet" href="/assets/app.css">
+  <script>
+    // Apply the saved theme before first paint (no flash)
+    (function () { try { var t = localStorage.getItem('pnh.theme') || 'auto'; document.documentElement.dataset.theme = t; } catch (e) {} })();
+  </script>
+</head>
+<body>
+  <div id="app" aria-live="polite"></div>
+  <noscript>PlayNow Host needs JavaScript.</noscript>
+  <script src="/assets/i18n.js"></script>
+  <script src="/assets/explain.js"></script>
+  <script src="/assets/app.js"></script>
+</body>
+</html>

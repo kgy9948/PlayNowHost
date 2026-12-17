@@ -1,3 +1,7 @@
 ©2018 Valve Corporation. Steam and the Steam logo are trademarks and/or
 registered trademarks of Valve Corporation in the U.S. and/or other countries. All
 rights reserved.
+PlayNow Host
+Copyright (C) 2026 NAMU.LABS (kgy9948)
+Modified from Apollo (Copyright SudoMaker / ClassicOldSong) and Sunshine (Copyright LizardByte), GPL-3.0.
+Changes: rebranding, service autostart/recovery, status files, PlayNow PC integration, new web UI.

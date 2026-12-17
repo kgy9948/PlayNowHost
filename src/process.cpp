@@ -36,6 +36,7 @@
 #include "utility.h"
 #include "video.h"
 #include "uuid.h"
+#include "playnow.h"
 
 #ifdef _WIN32
   // from_utf8() string conversion function
@@ -427,6 +428,13 @@ namespace proc {
 #endif
     }
 
+    // PlayNow Host: resolution matching + PlayNow console home on the host
+    {
+      int fps_int = (int) std::lround((double) launch_session->fps / 1000.0);
+      playnow::augment(_app.prep_cmds, _app.detached, _app.name, _app.cmd, this->virtual_display, (int) render_width, (int) render_height, fps_int);
+      playnow::session_started(_app.name, launch_session->device_name, (int) render_width, (int) render_height, fps_int, launch_session->enable_hdr, this->virtual_display);
+    }
+
     std::error_code ec;
     _app_prep_begin = std::begin(_app.prep_cmds);
     _app_prep_it = _app_prep_begin;
@@ -744,6 +752,7 @@ namespace proc {
     _pipe.reset();
 
     bool has_run = _app_id > 0;
+    playnow::session_stopped();
 
 #ifdef _WIN32
     // Revert HDR state
