@@ -794,6 +794,7 @@ namespace nvhttp {
 #if defined SUNSHINE_TRAY && SUNSHINE_TRAY >= 1
           system_tray::update_tray_require_pin();
 #endif
+          playnow::pairing(true);
           ptr->second.async_insert_pin.response = std::move(response);
 
           fg.disable();
@@ -830,6 +831,7 @@ namespace nvhttp {
   }
 
   bool pin(std::string pin, std::string name) {
+    playnow::pairing(false);
     pt::ptree tree;
     if (map_id_sess.empty()) {
       return false;
@@ -1527,6 +1529,33 @@ namespace nvhttp {
     response->close_connection_after_response = true;
   }
 
+  /** PlayNow: list the PC's Now apps, or run one (paired devices only; GET /playnow/now?app=X&args=...&open=1). */
+  void playnowNow(resp_https_t response, req_https_t request) {
+    print_req<SunshineHTTPS>(request);
+    auto named_cert_p = get_verified_cert(request);
+    nlohmann::json out;
+    if (!named_cert_p || !(named_cert_p->perm & PERM::launch) || !playnow::settings.now_control) {
+      out["error"] = !playnow::settings.now_control ? "disabled" : "permission";
+      response->write(SimpleWeb::StatusCode::client_error_forbidden, out.dump());
+      response->close_connection_after_response = true;
+      return;
+    }
+    auto args = request->parse_query_string();
+    auto app = get_arg(args, "app", "");
+    if (app.empty()) {
+      out["apps"] = playnow::now_apps();
+    } else {
+      std::string text;
+      int code = playnow::now_run(app, get_arg(args, "args", ""), get_arg(args, "open", "0") == "1"sv, text);
+      out["code"] = code;
+      out["output"] = text;
+    }
+    SimpleWeb::CaseInsensitiveMultimap headers;
+    headers.emplace("Content-Type", "application/json; charset=utf-8");
+    response->write(SimpleWeb::StatusCode::success_ok, out.dump(), headers);
+    response->close_connection_after_response = true;
+  }
+
   void getClipboard(resp_https_t response, req_https_t request) {
     print_req<SunshineHTTPS>(request);
 
@@ -1731,6 +1760,7 @@ namespace nvhttp {
     };
     https_server.resource["^/cancel$"]["GET"] = cancel;
     https_server.resource["^/actions/clipboard$"]["GET"] = getClipboard;
+    https_server.resource["^/playnow/now$"]["GET"] = playnowNow;
     https_server.resource["^/actions/clipboard$"]["POST"] = setClipboard;
 
     https_server.config.reuse_address = true;

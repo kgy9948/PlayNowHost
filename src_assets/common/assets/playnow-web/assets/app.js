@@ -489,6 +489,7 @@
     ],
     playnow: [
       ['playnow_home_mode', SEL, 'desktop', [['desktop', 'Desktop & PlayNow apps'], ['always', 'Every app'], ['never', 'Never']], 'When a device connects, open the PlayNow console home on this PC', '기기가 연결되면 이 PC 에서 PlayNow 콘솔 홈 열기'],
+      ['playnow_now_control', B, 'true', null, 'Let paired PlayNow devices open and run this PC\'s other Now apps (MemNow, TaskNow…)', '페어링한 PlayNow 기기가 이 PC 의 다른 Now 앱(MemNow · TaskNow 등)을 열고 명령 실행'],
       ['playnow_match_resolution', B, 'true', null, 'Switch the PC to the device resolution and refresh rate (skipped with a virtual display; restored on disconnect)', 'PC 해상도·주사율을 기기에 맞추기 (가상 디스플레이일 때 생략, 끊으면 복원)'],
       ['playnow_exe_path', TXT, '', null, 'Path to PlayNow.exe (empty = find automatically)', 'PlayNow.exe 경로 (비우면 자동으로 찾기)'],
     ],

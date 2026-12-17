@@ -598,7 +598,7 @@ namespace config {
     platf::appdata().string() + "/sunshine.log",  // log file
     false,  // notify_pre_releases
     false,  // legacy_ordering
-    true,  // system_tray
+    false,  // system_tray (PlayNow: PlayNow PC shows the host's status, so no second tray icon)
     {},  // prep commands
     {},  // state commands
     {},  // server commands

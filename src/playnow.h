@@ -12,6 +12,8 @@
 
 #include "config.h"
 
+#include <nlohmann/json.hpp>
+
 namespace playnow {
   /** Settings read from sunshine.conf (keys prefixed with playnow_). */
   struct settings_t {
@@ -21,6 +23,8 @@ namespace playnow {
     bool match_resolution = true;
     // Optional explicit path to PlayNow.exe (otherwise auto-detected)
     std::string exe_path;
+    // Let paired devices list and run the CLI of the PC's other Now apps (PlayNow for Android › PC Now apps)
+    bool now_control = true;
   };
 
   extern settings_t settings;
@@ -54,6 +58,28 @@ namespace playnow {
 
   /** The running app was terminated. */
   void session_stopped();
+
+  /**
+   * Now apps installed on this PC: folders that hold both `<Name>.com` (the Now-series CLI) and `<Name>.exe`.
+   * @return JSON array of { "name", "dir" }.
+   */
+  nlohmann::json now_apps();
+
+  /**
+   * Run a Now app as the signed-in user.
+   * @param app App name from now_apps().
+   * @param args CLI arguments (letters, digits, space and - _ . = : / @ + , only), or empty with `open` to start the window.
+   * @param open True starts `<Name>.exe` (the window) instead of the CLI.
+   * @param output Captured output of the CLI (stdout and stderr, at most 64 KiB).
+   * @return Exit code, or -1 when the app or the arguments were refused, or the command did not finish in 20 s.
+   */
+  int now_run(const std::string &app, const std::string &args, bool open, std::string &output);
+
+  /** A device is waiting for its pairing PIN (true) or pairing ended (false). Shown in the status file as "pairing". */
+  void pairing(bool waiting);
+
+  /** Token PlayNow PC sends to /api/playnow/pin (also written to `<config>\\playnow-local.token`). */
+  const std::string &local_token();
 
   /** Write the idle status file at startup and remove stale state. */
   void init();

@@ -17,8 +17,10 @@
  * which are kept for compatibility.
  */
 #include "playnow.h"
+#include "process.h"  // boost.process v1 (child, environment) in the order platform/common.h expects
 
 #include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <ctime>
 #include <filesystem>
@@ -27,6 +29,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include "crypto.h"
 #include "logging.h"
 #include "platform/common.h"
 #ifdef _WIN32
@@ -50,6 +53,8 @@ namespace playnow {
     std::mutex status_mutex;
     int clients = 0;
     bool streaming = false;
+    bool pairing_waiting = false;
+    std::string token;
     nlohmann::json session = nlohmann::json::object();
     std::string since;
 
@@ -93,6 +98,7 @@ namespace playnow {
         j["playnow_exe"] = find_exe();
         j["home_mode"] = settings.home_mode;
         j["match_resolution"] = settings.match_resolution;
+        j["pairing"] = pairing_waiting;
         if (streaming) {
           j["app"] = session.value("app", "");
           j["client"] = session.value("client", nlohmann::json::object());
@@ -149,6 +155,10 @@ namespace playnow {
     });
     take("playnow_exe_path", [](const std::string &v) {
       settings.exe_path = v;
+    });
+    take("playnow_now_control", [](const std::string &v) {
+      auto s = lower(v);
+      settings.now_control = !(s == "false" || s == "0" || s == "off" || s == "disabled");
     });
   }
 
@@ -280,8 +290,25 @@ namespace playnow {
     write_locked(state_name());
   }
 
+  void pairing(bool waiting) {
+    std::lock_guard lg {status_mutex};
+    pairing_waiting = waiting;
+    write_locked(state_name());
+  }
+
+  const std::string &local_token() {
+    return token;
+  }
+
   void init() {
     std::lock_guard lg {status_mutex};
+    token = crypto::rand_alphabet(32, "abcdefghijklmnopqrstuvwxyz0123456789");
+    try {
+      auto dir = platf::appdata();
+      std::ofstream out(dir / "playnow-local.token", std::ios::binary | std::ios::trunc);
+      out << token;
+    } catch (...) {
+    }
     clients = 0;
     streaming = false;
     since = now_iso();
@@ -293,5 +320,138 @@ namespace playnow {
     clients = 0;
     streaming = false;
     write_locked("stopped");
+  }
+  namespace {
+    std::vector<fs::path> now_roots() {
+      std::vector<fs::path> roots;
+#ifdef _WIN32
+      for (auto id : {FOLDERID_ProgramFiles, FOLDERID_ProgramFilesX86}) {
+        wchar_t *pf = nullptr;
+        if (SUCCEEDED(SHGetKnownFolderPath(id, 0, nullptr, &pf))) {
+          roots.emplace_back(pf);
+          CoTaskMemFree(pf);
+        }
+      }
+      wchar_t *profiles = nullptr;
+      if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_UserProfiles, 0, nullptr, &profiles))) {
+        std::error_code ec;
+        for (auto &entry : fs::directory_iterator(fs::path(profiles), fs::directory_options::skip_permission_denied, ec)) {
+          roots.push_back(entry.path() / L"AppData" / L"Local" / L"Programs");
+        }
+        CoTaskMemFree(profiles);
+      }
+#endif
+      return roots;
+    }
+
+    bool safe_name(const std::string &s) {
+      return !s.empty() && s.size() < 64 && std::all_of(s.begin(), s.end(), [](unsigned char c) { return std::isalnum(c); });
+    }
+
+    bool safe_args(const std::string &s) {
+      static const std::string ok = " -_.=:/@+,";
+      return s.size() < 512 && std::all_of(s.begin(), s.end(), [](unsigned char c) { return std::isalnum(c) || ok.find((char) c) != std::string::npos; });
+    }
+  }  // namespace
+
+  nlohmann::json now_apps() {
+    nlohmann::json list = nlohmann::json::array();
+    std::vector<std::string> seen;
+    for (auto &root : now_roots()) {
+      std::error_code ec;
+      if (!fs::is_directory(root, ec)) {
+        continue;
+      }
+      for (auto &dir : fs::directory_iterator(root, fs::directory_options::skip_permission_denied, ec)) {
+        std::error_code ec2;
+        if (!dir.is_directory(ec2)) {
+          continue;
+        }
+        for (auto &f : fs::directory_iterator(dir.path(), fs::directory_options::skip_permission_denied, ec2)) {
+          if (lower(f.path().extension().string()) != ".com") {
+            continue;
+          }
+          auto name = f.path().stem().string();
+          std::error_code ec3;
+          if (!safe_name(name) || !fs::exists(dir.path() / (f.path().stem().wstring() + L".exe"), ec3)) {
+            continue;
+          }
+          if (std::find(seen.begin(), seen.end(), lower(name)) != seen.end()) {
+            continue;
+          }
+          seen.push_back(lower(name));
+          list.push_back({{"name", name}, {"dir", dir.path().string()}});
+        }
+      }
+    }
+    std::sort(list.begin(), list.end(), [](auto &a, auto &b) { return a["name"].template get<std::string>() < b["name"].template get<std::string>(); });
+    return list;
+  }
+
+  int now_run(const std::string &app, const std::string &args, bool open, std::string &output) {
+    if (!settings.now_control || !safe_name(app) || !safe_args(args)) {
+      output = "refused";
+      return -1;
+    }
+    std::string dir;
+    for (auto &a : now_apps()) {
+      if (lower(a["name"].get<std::string>()) == lower(app)) {
+        dir = a["dir"].get<std::string>();
+      }
+    }
+    if (dir.empty()) {
+      output = "not installed";
+      return -1;
+    }
+    auto base = fs::path(dir) / app;
+    std::string cmd = quote(base.string() + (open ? ".exe" : ".com")) + (args.empty() ? "" : " " + args);
+    boost::filesystem::path wd(dir);
+    std::error_code ec;
+    auto env = boost::this_process::environment();
+    BOOST_LOG(info) << "PlayNow: Now app command ["sv << cmd << "]"sv;
+
+    if (open) {
+      auto child = platf::run_command(false, false, cmd, wd, env, nullptr, ec, nullptr);
+      if (ec) {
+        output = ec.message();
+        return -1;
+      }
+      child.detach();
+      return 0;
+    }
+
+    auto tmp = fs::temp_directory_path(ec) / ("playnow-now-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) + ".txt");
+    FILE *file = nullptr;
+#ifdef _WIN32
+    file = _wfopen(tmp.wstring().c_str(), L"w+b");
+#else
+    file = std::fopen(tmp.string().c_str(), "w+b");
+#endif
+    if (!file) {
+      output = "no temp file";
+      return -1;
+    }
+    auto child = platf::run_command(false, false, cmd + " --yes", wd, env, file, ec, nullptr);
+    int code = -1;
+    if (ec) {
+      output = ec.message();
+    } else {
+      if (child.wait_for(std::chrono::seconds(20))) {
+        code = child.exit_code();
+      } else {
+        child.terminate(ec);
+        output = "timed out\n";
+      }
+      std::fflush(file);
+      std::fseek(file, 0, SEEK_SET);
+      char buf[4096];
+      size_t n;
+      while (output.size() < 65536 && (n = std::fread(buf, 1, sizeof(buf), file)) > 0) {
+        output.append(buf, n);
+      }
+    }
+    std::fclose(file);
+    fs::remove(tmp, ec);
+    return code;
   }
 }  // namespace playnow
