@@ -19,6 +19,7 @@
 #include "misc.h"
 #include "src/config.h"
 #include "src/logging.h"
+#include "src/playnow.h"
 #include "src/platform/common.h"
 
 // Must be the last included file
@@ -319,7 +320,7 @@ namespace platf::audio {
       AUDCLNT_SHAREMODE_SHARED,
       AUDCLNT_STREAMFLAGS_LOOPBACK | AUDCLNT_STREAMFLAGS_EVENTCALLBACK |
         AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY,  // Enable automatic resampling to 48 KHz
-      0,
+      playnow::capture_gentle ? 200000 : 0,   // PlayNow: 20 ms when the PC also plays the sound (fewer wake-ups competing with playback)
       0,
       (LPWAVEFORMATEX) &capture_waveformat,
       nullptr
@@ -537,7 +538,9 @@ namespace platf::audio {
 
       {
         DWORD task_index = 0;
-        mmcss_task_handle = AvSetMmThreadCharacteristics("Pro Audio", &task_index);
+        // PlayNow: "Audio" (same class as Windows' own playback) when the PC plays the sound too — "Pro Audio" could
+        // pre-empt the playback thread on a busy PC and crackle the speakers
+        mmcss_task_handle = AvSetMmThreadCharacteristics(playnow::capture_gentle ? "Audio" : "Pro Audio", &task_index);
         if (!mmcss_task_handle) {
           BOOST_LOG(error) << "Couldn't associate audio capture thread with Pro Audio MMCSS task [0x" << util::hex(GetLastError()).to_string_view() << ']';
         }

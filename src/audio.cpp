@@ -201,6 +201,8 @@ namespace audio {
       }
     }
 
+    // PlayNow: the PC plays the sound too → a gentler capture (no crackle on the PC speakers)
+    playnow::capture_gentle = config.flags[config_t::HOST_AUDIO];
     auto frame_size = config.packetDuration * stream.sampleRate / 1000;
     auto mic = control->microphone(stream.mapping, stream.channelCount, stream.sampleRate, frame_size);
     if (!mic) {
@@ -211,7 +213,7 @@ namespace audio {
     init_failure_fg.disable();
 
     // Capture takes place on this thread
-    platf::adjust_thread_priority(platf::thread_priority_e::critical);
+    platf::adjust_thread_priority(playnow::capture_gentle ? platf::thread_priority_e::high : platf::thread_priority_e::critical);
 
     auto samples = std::make_shared<sample_queue_t::element_type>(30);
     std::thread thread {encodeThread, samples, config, channel_data};

@@ -35,6 +35,7 @@
 #include "logging.h"
 #include "network.h"
 #include "nvhttp.h"
+#include "rtsp.h"
 #include "platform/common.h"
 #include "process.h"
 #include "utility.h"
@@ -1354,6 +1355,24 @@ namespace confighttp {
         if (in.contains("unpair")) {
           out["ok"] = nvhttp::unpair_client(in["unpair"].get<std::string>());
         }
+        // PlayNow PC performance presets: encoder / network settings (whitelisted keys; "" = back to default)
+        if (in.contains("tune") && in["tune"].is_object()) {
+          static const std::vector<std::string> allowed {"amd_usage", "amd_quality", "amd_rc", "amd_preanalysis", "amd_vbaq", "amd_enforce_hrd",
+                                                          "nvenc_preset", "nvenc_twopass", "nvenc_spatial_aq", "nvenc_vbv_increase", "qsv_preset", "qsv_slow_hevc",
+                                                          "fec_percentage", "min_threads"};
+          bool ok = true;
+          for (auto &[k, v] : in["tune"].items()) {
+            if (std::find(allowed.begin(), allowed.end(), k) == allowed.end() || !v.is_string()) continue;
+            ok = playnow::save_setting(k, v.get<std::string>()) && ok;
+          }
+          out["ok"] = ok;
+          out["restart"] = true;   // encoder settings apply after PlayNow Host restarts
+        }
+        // PlayNow PC "when a game ends: disconnect"
+        if (in.contains("disconnect_all") && in["disconnect_all"].get<bool>()) {
+          rtsp_stream::terminate_sessions();
+          out["ok"] = true;
+        }
       } catch (const std::exception &e) {
         bad_request(response, request, e.what());
         return;
@@ -1361,6 +1380,17 @@ namespace confighttp {
     }
     out["clients"] = nvhttp::get_all_clients();
     out["new_device_full"] = playnow::settings.new_device_full;
+    try {   // current tuning values (PlayNow PC keeps them to undo a preset)
+      auto vars = config::parse_config(file_handler::read_file(config::sunshine.config_file.c_str()));
+      nlohmann::json t = nlohmann::json::object();
+      for (const char *k : {"amd_usage", "amd_quality", "amd_rc", "amd_preanalysis", "amd_vbaq", "amd_enforce_hrd", "nvenc_preset", "nvenc_twopass",
+                            "nvenc_spatial_aq", "nvenc_vbv_increase", "qsv_preset", "qsv_slow_hevc", "fec_percentage", "min_threads"}) {
+        auto it = vars.find(k);
+        t[k] = it == vars.end() ? "" : it->second;
+      }
+      out["tune"] = t;
+    } catch (...) {
+    }
     out["all"] = static_cast<uint32_t>(crypto::PERM::_all);
     send_response(response, out);
   }

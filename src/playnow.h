@@ -5,6 +5,7 @@
  * PlayNow Host is a fork of Apollo (itself a fork of Sunshine), GPL-3.0.
  */
 #pragma once
+#include <atomic>
 
 #include <string>
 #include <unordered_map>
@@ -15,6 +16,9 @@
 #include <nlohmann/json.hpp>
 
 namespace playnow {
+  /** True while a stream also plays its sound on this PC (PlayNow "PC" / "both"): the capture yields to Windows' own playback. */
+  inline std::atomic<bool> capture_gentle {false};
+
   /** Settings read from sunshine.conf (keys prefixed with playnow_). */
   struct settings_t {
     // When to open the PlayNow console home on the host: "always", "desktop" (Desktop/PlayNow apps only), "never"
