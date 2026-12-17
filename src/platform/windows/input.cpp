@@ -1187,8 +1187,13 @@ namespace platf {
     } else if (config::input.gamepad == "ds4"sv) {
       BOOST_LOG(info) << "Gamepad " << id.globalIndex << " will be DualShock 4 controller (manual selection)"sv;
       selectedGamepadType = DualShock4Wired;
+    } else if (!(metadata.capabilities & 0x8000)) {
+      // PlayNow: Xbox 360 unless the controller's type was picked in PlayNow for Android (marker bit 0x8000).
+      // A virtual DualShock 4 is invisible to XInput apps (the PlayNow home and most PC games).
+      BOOST_LOG(info) << "Gamepad " << id.globalIndex << " will be Xbox 360 controller (PlayNow default)"sv;
+      selectedGamepadType = Xbox360Wired;
     } else if (metadata.type == LI_CTYPE_PS) {
-      BOOST_LOG(info) << "Gamepad " << id.globalIndex << " will be DualShock 4 controller (auto-selected by client-reported type)"sv;
+      BOOST_LOG(info) << "Gamepad " << id.globalIndex << " will be DualShock 4 controller (picked in PlayNow)"sv;
       selectedGamepadType = DualShock4Wired;
     } else if (metadata.type == LI_CTYPE_XBOX) {
       BOOST_LOG(info) << "Gamepad " << id.globalIndex << " will be Xbox 360 controller (auto-selected by client-reported type)"sv;

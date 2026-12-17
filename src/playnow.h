@@ -59,6 +59,30 @@ namespace playnow {
   /** The running app was terminated. */
   void session_stopped();
 
+  /** A command that runs PlayNow (PC). Its failure never blocks a launch: it only matches the resolution. */
+  bool is_playnow_cmd(const std::string &cmd);
+
+  // ── Versions between PlayNow for Android, PlayNow PC and PlayNow Host ──
+  /** Feature level of this Host (1 = 0.1.0 … 4 = 0.1.4: update, version check, Xbox default, launch targets). */
+  constexpr int COMPAT = 4;
+  /** Oldest PlayNow for Android feature level that works with this Host. */
+  constexpr int MIN_ANDROID_COMPAT = 1;
+  /** A phone said hello: remembers its app version (shown in PlayNow PC). Returns {version, compat, min_android_compat, android_update} */
+  nlohmann::json hello(const std::string &client, const std::string &app_version, int app_compat);
+  /** PlayNow PC asks the phone(s) to update the next time they say hello. */
+  void request_phone_update(bool on);
+
+  /** Make sure apps.json has the launch targets (PlayNow, Desktop, Steam Big Picture, Xbox) and that every app has a uuid. */
+  void ensure_apps(const std::string &file);
+  /** [{id: playnow|steam|xbox|desktop, app, available, reason}] for the phone's launch prompt */
+  nlohmann::json targets();
+
+  // ── Updating PlayNow Host itself (official kgy9948/PlayNowHost releases only) ──
+  /** {installed, latest, available, state: idle|checking|downloading|installing|done|failed, message, progress, streaming} */
+  nlohmann::json update_state();
+  /** action "check" or "install" (in the background). False with err when it cannot start (busy, streaming, …). */
+  bool update_start(const std::string &action, bool force, std::string &err);
+
   // ── Streaming sound (where the PC's sound plays while streaming) ──
   // mode: "phone" (PC goes silent when a virtual speaker exists), "pc" (PC default device only, the phone mutes),
   //       "pcdevice" (another PC output device, the phone mutes), "both" (PC and phone). "" = follow the client.
@@ -68,6 +92,11 @@ namespace playnow {
   bool set_audio(const std::string &mode, const std::string &device, std::string &err);
   /** host_audio flag for a new session (client's own flag unless a mode was chosen). */
   bool audio_host(bool client_flag);
+  /** Put Windows' default output back when it was left on the virtual speaker (no stream running). */
+  void fix_default_output();
+  void fix_default_output_later(int seconds);
+  /** Make a PC output device Windows' default (and remember it as the PC's real speaker). */
+  bool set_default_output(const std::string &id);
   /** PC output device to play on while streaming ("" = the PC's default). */
   std::string audio_device();
 

@@ -334,11 +334,13 @@ int main(int argc, char *argv[]) {
   SetConsoleCtrlHandler(ConsoleCtrlHandler, TRUE);
 #endif
 
+  playnow::ensure_apps(config::stream.file_apps);   // launch targets + a uuid on every app
   proc::refresh(config::stream.file_apps);
 
   // PlayNow: write config/playnow-status.json (state "idle") so PlayNow PC sees the host is up
   playnow::init();
   playnow::start_echo();
+  playnow::fix_default_output_later(6);   // PC silent after a stream that did not end cleanly
 
   // If any of the following fail, we log an error and continue event though sunshine will not function correctly.
   // This allows access to the UI to fix configuration problems or view the logs.

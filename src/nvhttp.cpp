@@ -1583,6 +1583,42 @@ namespace nvhttp {
     playnowJson(response, playnow::audio_state());
   }
 
+  /** GET /playnow/hello?version=&compat=: versions both ways (paired devices). */
+  void playnowHello(resp_https_t response, req_https_t request) {
+    auto named_cert_p = get_verified_cert(request);
+    if (!named_cert_p) {
+      response->write(SimpleWeb::StatusCode::client_error_forbidden);
+      return;
+    }
+    auto args = request->parse_query_string();
+    int compat = 0;
+    try { compat = std::stoi(get_arg(args, "compat", "0")); } catch (...) {}
+    auto j = playnow::hello(named_cert_p->name, get_arg(args, "version", ""), compat);
+    j["update"] = playnow::update_state();
+    playnowJson(response, j);
+  }
+
+  /** GET /playnow/update[?action=check|install]: update PlayNow Host from the phone (paired, launch permission). */
+  void playnowUpdate(resp_https_t response, req_https_t request) {
+    auto named_cert_p = get_verified_cert(request);
+    if (!named_cert_p || !(named_cert_p->perm & PERM::launch)) {
+      playnowJson(response, {{"error", "permission"}}, SimpleWeb::StatusCode::client_error_forbidden);
+      return;
+    }
+    auto args = request->parse_query_string();
+    auto action = get_arg(args, "action", "");
+    if (!action.empty()) {
+      std::string err;
+      if (!playnow::update_start(action, false, err)) {
+        auto j = playnow::update_state();
+        j["error"] = err;
+        playnowJson(response, j, SimpleWeb::StatusCode::client_error_conflict);
+        return;
+      }
+    }
+    playnowJson(response, playnow::update_state());
+  }
+
   /** GET /playnow/ping: tiny answer for latency. */
   void playnowPing(resp_https_t response, req_https_t request) {
     auto named_cert_p = get_verified_cert(request);
@@ -1826,6 +1862,8 @@ namespace nvhttp {
     https_server.resource["^/playnow/now$"]["GET"] = playnowNow;
     https_server.resource["^/playnow/audio$"]["GET"] = playnowAudio;
     https_server.resource["^/playnow/ping$"]["GET"] = playnowPing;
+    https_server.resource["^/playnow/hello$"]["GET"] = playnowHello;
+    https_server.resource["^/playnow/update$"]["GET"] = playnowUpdate;
     https_server.resource["^/playnow/speed$"]["GET"] = playnowSpeed;
     https_server.resource["^/actions/clipboard$"]["POST"] = setClipboard;
 

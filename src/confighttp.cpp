@@ -1302,6 +1302,69 @@ namespace confighttp {
     }
   }
 
+  /** GET / POST {action: check|install, force} /api/playnow/update, POST {on} /api/playnow/phone-update: for PlayNow PC. */
+  void playnowUpdateApi(resp_https_t response, req_https_t request) {
+    auto address = net::addr_to_normalized_string(request->remote_endpoint().address());
+    auto it = request->header.find("X-PlayNow-Token");
+    if (net::from_address(address) != net::PC || it == request->header.end() || playnow::local_token().empty() || it->second != playnow::local_token()) {
+      bad_request(response, request, "PlayNow PC only");
+      return;
+    }
+
+    nlohmann::json out = nlohmann::json::object();
+    if (request->method == "POST") {
+      try {
+        auto in = nlohmann::json::parse(request->content.string());
+        std::string err;
+        if (!playnow::update_start(in.value("action", "check"), in.value("force", false), err)) out["error"] = err;
+      } catch (const std::exception &e) {
+        bad_request(response, request, e.what());
+        return;
+      }
+    }
+    auto st = playnow::update_state();
+    st.update(out);
+    send_response(response, st);
+  }
+
+  /** POST {id} /api/playnow/default-output: PlayNow PC puts Windows' default output back on a real speaker. */
+  void playnowDefaultOutput(resp_https_t response, req_https_t request) {
+    auto address = net::addr_to_normalized_string(request->remote_endpoint().address());
+    auto it = request->header.find("X-PlayNow-Token");
+    if (net::from_address(address) != net::PC || it == request->header.end() || playnow::local_token().empty() || it->second != playnow::local_token()) {
+      bad_request(response, request, "PlayNow PC only");
+      return;
+    }
+
+    try {
+      auto in = nlohmann::json::parse(request->content.string());
+      if (!playnow::set_default_output(in.value("id", ""))) {
+        bad_request(response, request, "unknown device");
+        return;
+      }
+      send_response(response, {{"ok", true}});
+    } catch (const std::exception &e) {
+      bad_request(response, request, e.what());
+    }
+  }
+
+  void playnowPhoneUpdate(resp_https_t response, req_https_t request) {
+    auto address = net::addr_to_normalized_string(request->remote_endpoint().address());
+    auto it = request->header.find("X-PlayNow-Token");
+    if (net::from_address(address) != net::PC || it == request->header.end() || playnow::local_token().empty() || it->second != playnow::local_token()) {
+      bad_request(response, request, "PlayNow PC only");
+      return;
+    }
+
+    try {
+      auto in = nlohmann::json::parse(request->content.string());
+      playnow::request_phone_update(in.value("on", true));
+      send_response(response, {{"ok", true}});
+    } catch (const std::exception &e) {
+      bad_request(response, request, e.what());
+    }
+  }
+
   /** GET / POST {mode, device} /api/playnow/audio: streaming sound choice for PlayNow PC (this PC + local token). */
   void playnowAudio(resp_https_t response, req_https_t request) {
     auto address = net::addr_to_normalized_string(request->remote_endpoint().address());
@@ -1762,6 +1825,10 @@ namespace confighttp {
     server.resource["^/api/playnow/pin$"]["POST"] = playnowPin;
     server.resource["^/api/playnow/audio$"]["GET"] = playnowAudio;
     server.resource["^/api/playnow/audio$"]["POST"] = playnowAudio;
+    server.resource["^/api/playnow/update$"]["GET"] = playnowUpdateApi;
+    server.resource["^/api/playnow/update$"]["POST"] = playnowUpdateApi;
+    server.resource["^/api/playnow/phone-update$"]["POST"] = playnowPhoneUpdate;
+    server.resource["^/api/playnow/default-output$"]["POST"] = playnowDefaultOutput;
     server.resource["^/api/otp$"]["POST"] = getOTP;
     server.resource["^/api/apps$"]["GET"] = getApps;
     server.resource["^/api/apps$"]["POST"] = saveApp;

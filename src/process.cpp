@@ -458,6 +458,11 @@ namespace proc {
         // We don't want any prep commands failing launch of the desktop.
         // This is to prevent the issue where users reboot their PC and need to log in with Sunshine.
         // permission_denied is typically returned when the user impersonation fails, which can happen when user is not signed in yet.
+        if (playnow::is_playnow_cmd(cmd.do_cmd)) {   // PlayNow: a resolution step never blocks the launch
+          BOOST_LOG(warning) << "PlayNow step could not run, continuing"sv;
+          ec.clear();
+          continue;
+        }
         if (!(_app.cmd.empty() && ec == std::errc::permission_denied)) {
           return -1;
         }
@@ -466,6 +471,10 @@ namespace proc {
       child.wait();
       auto ret = child.exit_code();
       if (ret != 0 && ec != std::errc::permission_denied) {
+        if (playnow::is_playnow_cmd(cmd.do_cmd)) {   // PlayNow: a resolution step never blocks the launch
+          BOOST_LOG(warning) << '[' << cmd.do_cmd << "] failed with code ["sv << ret << "], continuing"sv;
+          continue;
+        }
         BOOST_LOG(error) << '[' << cmd.do_cmd << "] failed with code ["sv << ret << ']';
         return -1;
       }
