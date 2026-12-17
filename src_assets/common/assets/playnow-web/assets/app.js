@@ -414,7 +414,7 @@
       ['envvar_compatibility_mode', B, 'false', null, 'Integer FPS in SUNSHINE_CLIENT_FPS for old scripts', '예전 스크립트용으로 SUNSHINE_CLIENT_FPS 를 정수로'],
     ],
     video: [
-      ['encoder', SEL, '', [['', 'Auto'], ['nvenc', 'NVIDIA NVENC'], ['quicksync', 'Intel Quick Sync'], ['amdvce', 'AMD AMF'], ['software', 'Software (CPU)']], 'Hardware encoder to use', '사용할 인코더'],
+      ['encoder', SEL, '', [['', 'Auto / 자동'], ['nvenc', 'NVIDIA (NVENC)'], ['quicksync', 'Intel (Quick Sync)'], ['amdvce', 'AMD Radeon (AMF)'], ['software', 'Software (CPU) / 소프트웨어']], 'Encoder: NVIDIA, Intel, AMD Radeon or software (CPU)', '인코더: NVIDIA, Intel, AMD 라데온, 소프트웨어(CPU)'],
       ['hevc_mode', SEL, '0', [['0', 'Auto'], ['1', 'Off'], ['2', 'HEVC Main (8-bit)'], ['3', 'HEVC Main10 (HDR)']], 'HEVC (H.265) support offered to devices', '기기에 제공할 HEVC (H.265)'],
       ['av1_mode', SEL, '0', [['0', 'Auto'], ['1', 'Off'], ['2', 'AV1 Main 8-bit'], ['3', 'AV1 Main 10-bit (HDR)']], 'AV1 support offered to devices', '기기에 제공할 AV1'],
       ['capture', SEL, '', [['', 'Auto'], ['ddx', 'Desktop Duplication'], ['wgc', 'Windows.Graphics.Capture']], 'Screen capture method', '화면 캡처 방식'],
