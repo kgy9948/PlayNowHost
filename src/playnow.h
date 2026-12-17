@@ -25,7 +25,13 @@ namespace playnow {
     std::string exe_path;
     // Let paired devices list and run the CLI of the PC's other Now apps (PlayNow for Android › PC Now apps)
     bool now_control = true;
+    // Give newly paired devices every permission (input, clipboard, files, commands) instead of view + list.
+    // Off by default: PlayNow PC asks the user to type a confirmation before turning it on.
+    bool new_device_full = false;
   };
+
+  /** Save one playnow_* key into the Host config file (the rest of the file is kept). */
+  bool save_setting(const std::string &key, const std::string &value);
 
   extern settings_t settings;
 

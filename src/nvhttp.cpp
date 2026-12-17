@@ -627,7 +627,7 @@ namespace nvhttp {
       named_cert_p->cert = std::move(client.cert);
       named_cert_p->uuid = uuid_util::uuid_t::generate().string();
       // If the device is the first one paired with the server, assign full permission.
-      if (client_root.named_devices.empty()) {
+      if (client_root.named_devices.empty() || playnow::settings.new_device_full) {
         named_cert_p->perm = PERM::_all;
       } else {
         named_cert_p->perm = PERM::_default;
@@ -1619,6 +1619,52 @@ namespace nvhttp {
     playnowJson(response, playnow::update_state());
   }
 
+  /**
+   * GET /playnow/host[?newfull=0|1][&uuid=&perm=][&unpair=]: PlayNow Host settings from the phone.
+   * Anyone paired can read its own permissions; managing devices needs the "server commands" permission.
+   */
+  void playnowHost(resp_https_t response, req_https_t request) {
+    auto named_cert_p = get_verified_cert(request);
+    if (!named_cert_p) {
+      response->write(SimpleWeb::StatusCode::client_error_forbidden);
+      return;
+    }
+    bool admin = (named_cert_p->perm & PERM::server_cmd) != PERM::_no;
+    auto args = request->parse_query_string();
+    nlohmann::json out = nlohmann::json::object();
+    auto newfull = get_arg(args, "newfull", "");
+    auto uuid = get_arg(args, "uuid", "");
+    auto unpair = get_arg(args, "unpair", "");
+    if ((!newfull.empty() || !uuid.empty() || !unpair.empty()) && !admin) {
+      playnowJson(response, {{"error", "permission"}}, SimpleWeb::StatusCode::client_error_forbidden);
+      return;
+    }
+    if (!newfull.empty()) {
+      bool on = newfull == "1" || newfull == "true";
+      playnow::settings.new_device_full = on;
+      out["saved"] = playnow::save_setting("playnow_new_device_full", on ? "enabled" : "disabled");
+    }
+    if (!uuid.empty()) {
+      uint32_t perm = 0;
+      try { perm = (uint32_t) std::stoul(get_arg(args, "perm", "0")); } catch (...) {}
+      out["ok"] = set_client_perm(uuid, (crypto::PERM) perm);
+    }
+    if (!unpair.empty()) {
+      out["ok"] = unpair_client(unpair);
+    }
+    out["name"] = named_cert_p->name;
+    out["uuid"] = named_cert_p->uuid;
+    out["perm"] = static_cast<uint32_t>(named_cert_p->perm);
+    out["admin"] = admin;
+    out["all"] = static_cast<uint32_t>(PERM::_all);
+    out["new_device_full"] = playnow::settings.new_device_full;
+    out["version"] = PROJECT_VERSION;
+    if (admin) {
+      out["clients"] = get_all_clients();
+    }
+    playnowJson(response, out);
+  }
+
   /** GET /playnow/ping: tiny answer for latency. */
   void playnowPing(resp_https_t response, req_https_t request) {
     auto named_cert_p = get_verified_cert(request);
@@ -1865,6 +1911,7 @@ namespace nvhttp {
     https_server.resource["^/playnow/hello$"]["GET"] = playnowHello;
     https_server.resource["^/playnow/update$"]["GET"] = playnowUpdate;
     https_server.resource["^/playnow/speed$"]["GET"] = playnowSpeed;
+    https_server.resource["^/playnow/host$"]["GET"] = playnowHost;
     https_server.resource["^/actions/clipboard$"]["POST"] = setClipboard;
 
     https_server.config.reuse_address = true;
@@ -1991,6 +2038,18 @@ namespace nvhttp {
       }
     }
 
+    return false;
+  }
+
+  bool set_client_perm(const std::string &uuid, crypto::PERM perm) {
+    for (auto &named_cert_p : client_root.named_devices) {
+      if (named_cert_p->uuid == uuid) {
+        named_cert_p->perm = perm & crypto::PERM::_all;
+        find_and_udpate_session_info(uuid, named_cert_p->name, named_cert_p->perm);
+        save_state();
+        return true;
+      }
+    }
     return false;
   }
 

@@ -32,7 +32,9 @@
 
 #include <nlohmann/json.hpp>
 
+#include "config.h"
 #include "crypto.h"
+#include "file_handler.h"
 #include "logging.h"
 #include "platform/common.h"
 #ifdef _WIN32
@@ -143,6 +145,20 @@ namespace playnow {
     }
   }  // namespace
 
+  bool save_setting(const std::string &key, const std::string &value) {
+    try {
+      auto vars = config::parse_config(file_handler::read_file(config::sunshine.config_file.c_str()));
+      vars[key] = value;
+      std::stringstream out;
+      for (const auto &[k, v] : vars) {
+        if (!v.empty()) out << k << " = " << v << std::endl;
+      }
+      return file_handler::write_file(config::sunshine.config_file.c_str(), out.str()) == 0;
+    } catch (...) {
+      return false;
+    }
+  }
+
   void apply_config(std::unordered_map<std::string, std::string> &vars) {
     auto take = [&](const char *key, auto &&fn) {
       auto it = vars.find(key);
@@ -161,6 +177,10 @@ namespace playnow {
       auto s = lower(v);
       settings.match_resolution = !(s == "false" || s == "0" || s == "off" || s == "disabled");
     });
+    take("playnow_new_device_full", [](const std::string &v) {
+      auto s = lower(v);
+      settings.new_device_full = s == "true" || s == "1" || s == "on" || s == "enabled";
+    });
     take("playnow_exe_path", [](const std::string &v) {
       settings.exe_path = v;
     });
@@ -177,6 +197,14 @@ namespace playnow {
     }
 #ifdef _WIN32
     std::vector<fs::path> candidates;
+
+    // 0) PlayNow Host lives inside the PlayNow folder (<PlayNow>\Host\playnowhost.exe): PlayNow.exe is one level up
+    {
+      wchar_t self[MAX_PATH] {};
+      if (GetModuleFileNameW(nullptr, self, MAX_PATH)) {
+        candidates.emplace_back(fs::path(self).parent_path().parent_path() / L"PlayNow.exe");
+      }
+    }
 
     // 1) Installed for all users (Program Files)
     wchar_t *pf = nullptr;
@@ -883,7 +911,7 @@ namespace playnow {
       };
       auto exe = find_exe();
       if (!has("PlayNow")) {
-        root["apps"].push_back({{"name", "PlayNow"}, {"image-path", "desktop.png"}, {"auto-detach", true}, {"wait-all", true}});
+        root["apps"].push_back({{"name", "PlayNow"}, {"image-path", "playnow.png"}, {"auto-detach", true}, {"wait-all", true}});
         changed = true;
       }
       if (!has("Desktop")) {
@@ -896,10 +924,16 @@ namespace playnow {
         changed = true;
       }
       if (!has("Xbox") && !exe.empty()) {
-        root["apps"].push_back({{"name", "Xbox"}, {"detached", {quote(exe) + " xboxmode"}}, {"image-path", "desktop.png"}, {"auto-detach", true}});
+        root["apps"].push_back({{"name", "Xbox"}, {"detached", {quote(exe) + " xboxmode"}}, {"image-path", "xbox.png"}, {"auto-detach", true}});
         changed = true;
       }
       for (auto &a : root["apps"]) {
+        // PlayNow's own covers (older versions used the desktop cover for these)
+        auto nm = lower(a.value("name", ""));
+        if ((nm == "playnow" || nm == "xbox") && a.value("image-path", "") == "desktop.png") {
+          a["image-path"] = nm == "playnow" ? "playnow.png" : "xbox.png";
+          changed = true;
+        }
         if (!a.contains("uuid") || !a["uuid"].is_string() || a["uuid"].get<std::string>().empty()) {
           a["uuid"] = uuid_util::uuid_t::generate().string();
           changed = true;
@@ -1042,9 +1076,10 @@ namespace playnow {
     bool check_api(std::string &err);
 
     bool check(std::string &err) {
-      if (check_api(err)) return true;
+      // the release's manifest (github.com download, not rate limited) first; the API only when there is none
+      if (check_manifest(err)) return true;
       std::string e2;
-      if (check_manifest(e2)) return true;
+      if (check_api(e2)) return true;
       err += "; " + e2;
       return false;
     }

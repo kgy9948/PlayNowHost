@@ -502,7 +502,7 @@ namespace confighttp {
    * @todo combine function with getFaviconImage and possibly getNodeModules
    * @todo use mime_types map
    */
-  void getApolloLogoImage(resp_https_t response, req_https_t request) {
+  void getPlayNowLogoImage(resp_https_t response, req_https_t request) {
     print_req(request);
 
     std::ifstream in(WEB_DIR "images/playnowhost-45.png", std::ios::binary);
@@ -1327,6 +1327,44 @@ namespace confighttp {
     send_response(response, st);
   }
 
+  /**
+   * GET /api/playnow/clients: paired devices with their permissions, plus new_device_full.
+   * POST {uuid, perm} sets one device's permissions · POST {new_device_full: bool} · POST {unpair: uuid}.
+   * For PlayNow PC on this PC (local token), so permissions can be set without the web UI.
+   */
+  void playnowClients(resp_https_t response, req_https_t request) {
+    auto address = net::addr_to_normalized_string(request->remote_endpoint().address());
+    auto it = request->header.find("X-PlayNow-Token");
+    if (net::from_address(address) != net::PC || it == request->header.end() || playnow::local_token().empty() || it->second != playnow::local_token()) {
+      bad_request(response, request, "PlayNow PC only");
+      return;
+    }
+    nlohmann::json out = nlohmann::json::object();
+    if (request->method == "POST") {
+      try {
+        auto in = nlohmann::json::parse(request->content.string());
+        if (in.contains("new_device_full")) {
+          bool on = in["new_device_full"].get<bool>();
+          playnow::settings.new_device_full = on;
+          out["saved"] = playnow::save_setting("playnow_new_device_full", on ? "enabled" : "disabled");
+        }
+        if (in.contains("uuid") && in.contains("perm")) {
+          out["ok"] = nvhttp::set_client_perm(in["uuid"].get<std::string>(), (crypto::PERM) in["perm"].get<uint32_t>());
+        }
+        if (in.contains("unpair")) {
+          out["ok"] = nvhttp::unpair_client(in["unpair"].get<std::string>());
+        }
+      } catch (const std::exception &e) {
+        bad_request(response, request, e.what());
+        return;
+      }
+    }
+    out["clients"] = nvhttp::get_all_clients();
+    out["new_device_full"] = playnow::settings.new_device_full;
+    out["all"] = static_cast<uint32_t>(crypto::PERM::_all);
+    send_response(response, out);
+  }
+
   /** POST {id} /api/playnow/default-output: PlayNow PC puts Windows' default output back on a real speaker. */
   void playnowDefaultOutput(resp_https_t response, req_https_t request) {
     auto address = net::addr_to_normalized_string(request->remote_endpoint().address());
@@ -1829,6 +1867,8 @@ namespace confighttp {
     server.resource["^/api/playnow/update$"]["POST"] = playnowUpdateApi;
     server.resource["^/api/playnow/phone-update$"]["POST"] = playnowPhoneUpdate;
     server.resource["^/api/playnow/default-output$"]["POST"] = playnowDefaultOutput;
+    server.resource["^/api/playnow/clients$"]["GET"] = playnowClients;
+    server.resource["^/api/playnow/clients$"]["POST"] = playnowClients;
     server.resource["^/api/otp$"]["POST"] = getOTP;
     server.resource["^/api/apps$"]["GET"] = getApps;
     server.resource["^/api/apps$"]["POST"] = saveApp;
@@ -1852,8 +1892,8 @@ namespace confighttp {
     server.resource["^/api/covers/upload$"]["POST"] = uploadCover;
     server.resource["^/api/playnow/status$"]["GET"] = getPlayNowStatus;
     server.resource["^/api/playnow/service$"]["POST"] = setPlayNowService;
-    server.resource["^/images/apollo.ico$"]["GET"] = getFaviconImage;
-    server.resource["^/images/logo-apollo-45.png$"]["GET"] = getApolloLogoImage;
+    server.resource["^/images/playnowhost.ico$"]["GET"] = getFaviconImage;
+    server.resource["^/images/playnowhost-45.png$"]["GET"] = getPlayNowLogoImage;
     server.resource["^/assets\\/.+$"]["GET"] = getNodeModules;
     server.config.reuse_address = true;
     server.config.address = net::af_to_any_address_string(address_family);

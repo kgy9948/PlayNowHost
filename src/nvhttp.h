@@ -206,6 +206,9 @@ namespace nvhttp {
    */
   bool unpair_client(std::string_view uuid);
 
+  /** PlayNow PC: change one paired device's permissions (bits of crypto::PERM). */
+  bool set_client_perm(const std::string &uuid, crypto::PERM perm);
+
   /**
    * @brief Get all paired clients.
    * @return The list of all paired clients.

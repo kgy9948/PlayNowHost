@@ -3,7 +3,7 @@
   "apps": [
     {
       "name": "PlayNow",
-      "image-path": "desktop.png",
+      "image-path": "playnow.png",
       "auto-detach": true,
       "wait-all": true,
       "allow-client-commands": true
