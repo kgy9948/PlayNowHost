@@ -17,6 +17,7 @@
 #include "logging.h"
 #include "main.h"
 #include "nvhttp.h"
+#include "playnow.h"
 #include "process.h"
 #include "system_tray.h"
 #include "upnp.h"
@@ -335,6 +336,9 @@ int main(int argc, char *argv[]) {
 
   proc::refresh(config::stream.file_apps);
 
+  // PlayNow: write config/playnow-status.json (state "idle") so PlayNow PC sees the host is up
+  playnow::init();
+
   // If any of the following fail, we log an error and continue event though sunshine will not function correctly.
   // This allows access to the UI to fix configuration problems or view the logs.
 
@@ -461,6 +465,8 @@ int main(int argc, char *argv[]) {
   httpThread.join();
   configThread.join();
   rtspThread.join();
+
+  playnow::shutdown();
 
   task_pool.stop();
   task_pool.join();
