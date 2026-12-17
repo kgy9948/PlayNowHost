@@ -325,8 +325,12 @@ namespace video {
     avcodec_encode_session_t(avcodec_encode_session_t &&other) noexcept = default;
 
     ~avcodec_encode_session_t() {
-      // Flush any remaining frames in the encoder
-      if (avcodec_send_frame(avcodec_ctx.get(), nullptr) == 0) {
+      // Flush any remaining frames in the encoder.
+      // PlayNow Host: skip this for AMF. With current AMD drivers the drain in the bundled
+      // FFmpeg's amfenc never returns (WaitForSingleObject in amfrtdrv64), which hung startup
+      // during the encoder probe. Frames still queued at teardown are dropped anyway.
+      const bool is_amf = avcodec_ctx && avcodec_ctx->codec && std::string_view {avcodec_ctx->codec->name}.ends_with("_amf");
+      if (avcodec_ctx && !is_amf && avcodec_send_frame(avcodec_ctx.get(), nullptr) == 0) {
         packet_raw_avcodec pkt;
         while (avcodec_receive_packet(avcodec_ctx.get(), pkt.av_packet) == 0);
       }

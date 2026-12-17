@@ -474,7 +474,7 @@
       ['high_resolution_scrolling', B, 'true', null, 'Smooth scrolling', '부드러운 스크롤'],
       ['native_pen_touch', B, 'true', null, 'Native pen and touch', '네이티브 펜 · 터치'],
       ['forward_rumble', B, 'true', null, 'Send rumble to the device', '진동을 기기로 보내기'],
-      ['enable_input_only_mode', B, 'false', null, 'Offer an input-only app (use the device as a controller)', '입력 전용 앱 제공 (기기를 컨트롤러로)'],
+      ['enable_input_only_mode', B, 'true', null, 'Offer an input-only app (use the device as a controller)', '입력 전용 앱 제공 (기기를 컨트롤러로)'],
     ],
     network: [
       ['port', NUM, '47989', null, 'Base port (others are offsets from it)', '기본 포트 (다른 포트는 여기서 계산)'],

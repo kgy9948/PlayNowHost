@@ -575,7 +575,7 @@ namespace config {
     true,  // always send scancodes
     true,  // high resolution scrolling
     true,  // native pen/touch support
-    false, // enable input only mode
+    true,  // enable input only mode (PlayNow: phones can join as a touch gamepad)
     true, // forward_rumble
   };
 
