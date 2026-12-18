@@ -401,6 +401,13 @@ namespace playnow {
       return roots;
     }
 
+    /** Only the Now series: "…Now" apps and NoVRC — other programs ship name.com + name.exe too (WinSCP does) */
+    bool now_series(const std::string &name) {
+      auto l = lower(name);
+      if (l == "novrc") return true;
+      return l.size() > 3 && l.compare(l.size() - 3, 3, "now") == 0 && l != "playnow";
+    }
+
     bool safe_name(const std::string &s) {
       return !s.empty() && s.size() < 64 && std::all_of(s.begin(), s.end(), [](unsigned char c) { return std::isalnum(c); });
     }
@@ -430,7 +437,7 @@ namespace playnow {
           }
           auto name = f.path().stem().string();
           std::error_code ec3;
-          if (!safe_name(name) || !fs::exists(dir.path() / (f.path().stem().wstring() + L".exe"), ec3)) {
+          if (!safe_name(name) || !now_series(name) || !fs::exists(dir.path() / (f.path().stem().wstring() + L".exe"), ec3)) {
             continue;
           }
           if (std::find(seen.begin(), seen.end(), lower(name)) != seen.end()) {
