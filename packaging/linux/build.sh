@@ -22,7 +22,7 @@ deps() {
   $sudo apt-get update -q
   $sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends software-properties-common ca-certificates curl
   # std::format needs GCC 13; Ubuntu's own toolchain test archive has it for 22.04
-  apt-cache show "g++-$gcc" >/dev/null 2>&1 || $sudo add-apt-repository -y ppa:ubuntu-toolchain-r/test
+  [ -n "$(apt-cache madison "gcc-$gcc" 2>/dev/null)" ] || $sudo add-apt-repository -y ppa:ubuntu-toolchain-r/test
   $sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends \
     "g++-$gcc" "gcc-$gcc" ninja-build pkg-config git xz-utils make patchelf file ccache \
     libcap-dev libdrm-dev libevdev-dev libgbm-dev libminiupnpc-dev libnuma-dev libopus-dev libpulse-dev libssl-dev \
