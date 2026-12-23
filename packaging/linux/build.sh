@@ -20,7 +20,7 @@ curl_sha256=fc2186817a3966cc99567da5d7284bcd5ed0538d654a634f666ebeeeebe4b174
 
 deps() {
   $sudo apt-get update -q
-  $sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends software-properties-common ca-certificates curl
+  $sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends software-properties-common gnupg gpg-agent ca-certificates curl
   # std::format needs GCC 13; Ubuntu's own toolchain test archive has it for 22.04
   [ -n "$(apt-cache madison "gcc-$gcc" 2>/dev/null)" ] || $sudo add-apt-repository -y ppa:ubuntu-toolchain-r/test
   $sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends \
@@ -76,7 +76,7 @@ build() {
     -DCMAKE_EXE_LINKER_FLAGS="-L$s" -DOPENSSL_USE_STATIC_LIBS=TRUE \
     -DLIBCAP_LIBRARIES="$s/libcap.a" -DEVDEV_LIBRARY="$s/libevdev.a" \
     -DCMAKE_DISABLE_FIND_PACKAGE_ICU=TRUE -DBOOST_LOCALE_ENABLE_ICU=OFF -DBUILD_DOCS=OFF -DBUILD_TESTS=OFF
-  nice ninja -C "$out/cmake" -j "$jobs"
+  nice ninja -C "$out/cmake" -j "$jobs" -k "${KEEP_GOING:-1}"
 
   rm -rf "$out/stage"
   DESTDIR=$out/stage.tmp cmake --install "$out/cmake" >/dev/null

@@ -5,3 +5,7 @@ PlayNow Host
 Copyright (C) 2026 NAMU.LABS (kgy9948)
 Modified from Apollo (Copyright SudoMaker / ClassicOldSong) and Sunshine (Copyright LizardByte), GPL-3.0.
 Changes: rebranding, service autostart/recovery, status files, PlayNow PC integration, new web UI.
+Linux: desktop portal capture (src/platform/linux/portalgrab.cpp) and KMS fixes from Sunshine (Copyright LizardByte), GPL-3.0;
+NVENC device (src/platform/linux/cuda_gl.cpp) rewritten from Sunshine to work without NVIDIA's CUDA toolkit; command line, setup,
+service, connection code (P2P) and packaging by NAMU.LABS. Licences of the libraries inside the Linux program are installed in
+share/doc/playnowhost/third-party.

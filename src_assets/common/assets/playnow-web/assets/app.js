@@ -10,8 +10,23 @@
   var lang = store.get('pnh.lang', (navigator.language || 'en').toLowerCase().indexOf('ko') === 0 ? 'ko' : 'en');
   document.documentElement.lang = lang;
 
+  /* The host tells which system it runs on; remembered so the next page is right from the start. */
+  var X = window.PNH_LINUX, linux = store.get('pnh.platform', '') === 'linux';
+  function setPlatform(p) {
+    if (!p || (p === 'linux') === linux) return false;
+    linux = p === 'linux'; store.set('pnh.platform', p); applyPlatform(); render();
+    return true;
+  }
+  var explainAll = window.PNH_EXPLAIN;
+  function applyPlatform() {
+    window.PNH_EXPLAIN = !linux ? explainAll : X.explain.concat(explainAll.filter(function (e) {
+      return X.hideExplain.indexOf(e.id) < 0 && !X.explain.some(function (x) { return x.id === e.id; });
+    }));
+  }
+  applyPlatform();
+
   function t(key) {
-    var v = S[key], s = v ? (lang === 'ko' ? v[1] : v[0]) : key;
+    var v = (linux && X.strings[key]) || S[key], s = v ? (lang === 'ko' ? v[1] : v[0]) : key;
     for (var i = 1; i < arguments.length; i++) s = s.split('{' + (i - 1) + '}').join(arguments[i]);
     return s;
   }
@@ -144,8 +159,15 @@
   function pageOverview() {
     var root = h('div', { class: 'grid' });
     var issuesBox = h('div', { class: 'list' }, h('div', { class: 'muted', text: '…' }));
+    var shown = '';
     function draw(st) {
+      if (setPlatform(st.platform)) return;
+      // nothing new: leave the page alone (a selection or an open part stays). The clock runs while streaming.
+      var now = JSON.stringify(st);
+      if (now === shown && (st.stream || {}).state !== 'streaming') return;
+      shown = now;
       clear(root);
+      if (linux) st.service_state = { restarts: (st.service || {}).restarts, last_exit_code: (st.service || {}).exit };
       var stream = st.stream || {}, svc = st.service || {}, ss = st.service_state || {};
       var state = stream.state || 'idle';
       var live = state === 'streaming' || state === 'connected';
@@ -165,8 +187,8 @@
           h('dt', { text: t('boot_start') }), h('dd', null, h('span', { class: 'pill ' + (startOk ? 'ok' : 'warn'), text: startOk ? t('yes') : t('no') })),
           h('dt', { text: t('recovery') }), h('dd', null, h('span', { class: 'pill ' + (svc.recovery ? 'ok' : 'warn'), text: svc.recovery ? t('yes') : t('no') })),
           h('dt', { text: t('restarts') }), h('dd', { text: String(ss.restarts || 0) }),
-          ss.restarts ? [h('dt', { text: t('last_exit') }), h('dd', { class: 'mono', text: '0x' + (ss.last_exit_code >>> 0).toString(16).toUpperCase() + ' · ' + (ss.last_exit || '') })] : null),
-        (!startOk || !svc.recovery) && svc.start !== 'missing'
+          ss.restarts ? [h('dt', { text: t('last_exit') }), h('dd', { class: 'mono', text: linux ? String(ss.last_exit_code) : '0x' + (ss.last_exit_code >>> 0).toString(16).toUpperCase() + ' · ' + (ss.last_exit || '') })] : null),
+        (!startOk || !svc.recovery) && (linux || svc.start !== 'missing')
           ? h('div', { class: 'row', style: 'margin-top:12px' }, h('button', { class: 'btn primary sm', onclick: function () {
               api('/api/playnow/service', { start: 'auto' }).then(function () { toast(t('done')); refresh(); }).catch(fail);
             }, text: t('fix_autostart') })) : null,
@@ -174,8 +196,13 @@
           h('div', { class: 'fix', text: t('conflicts_fix', st.conflicts.join(', ')) })) : null);
       root.appendChild(health);
 
+      if (linux) {
+        root.appendChild(cardComputer(st.linux || {}));
+        root.appendChild(cardP2p(st.p2p || {}, refresh));
+      }
+
       // PlayNow link
-      root.appendChild(h('section', { class: 'card' }, h('h2', { text: t('playnow_link') }),
+      if (!linux) root.appendChild(h('section', { class: 'card' }, h('h2', { text: t('playnow_link') }),
         st.playnow_exe
           ? h('div', null, h('span', { class: 'pill ok', text: t('playnow_found') }), h('div', { class: 'mono muted', style: 'margin-top:6px', text: st.playnow_exe }))
           : h('div', { class: 'muted', text: t('playnow_missing') }),
@@ -189,7 +216,9 @@
         h('dl', { class: 'kv' },
           h('dt', { text: t('host_name') }), h('dd', { text: st.name || '' }),
           h('dt', { text: t('version') }), h('dd', { text: st.version || '' }),
-          h('dt', { text: t('web_port') }), h('dd', { text: String(st.web_port || '') }))));
+          h('dt', { text: t('web_port') }), h('dd', { text: String(st.web_port || '') }),
+          linux ? [h('dt', { text: t('package') }), h('dd', { text: { appimage: 'AppImage', deb: '.deb', rpm: '.rpm' }[(st.linux || {}).package] || t('pkg_folder') })] : null),
+        linux ? updateRow(st, refresh) : null));
 
       // actions
       root.appendChild(h('section', { class: 'card' }, h('h2', { text: t('quick') }),
@@ -206,6 +235,58 @@
     loadIssues(issuesBox, 4);
     pollTimer = setInterval(refresh, 3000);
     return shell(t('overview'), null, root);
+  }
+
+  /* ── Linux: what this computer can do ── */
+  function cmd(text) { return h('code', { class: 'cmd', text: text }); }
+  function cardComputer(l) {
+    var cap = l.capture || '', enc = l.encoder || '';
+    return h('section', { class: 'card' }, h('h2', { text: t('pc_title') }),
+      h('dl', { class: 'kv' },
+        h('dt', { text: t('capture') }), h('dd', null, h('span', { class: 'pill ' + (cap ? 'ok' : 'warn'), text: t('cap_' + (cap || 'none')) })),
+        h('dt', { text: t('encoder') }), h('dd', null, h('span', { class: 'pill ' + (enc ? 'ok' : 'warn'), text: enc === 'software' ? t('enc_software') : enc ? { vaapi: 'VAAPI', nvenc: 'NVENC' }[enc] || enc : t('enc_none') })),
+        h('dt', { text: t('input_dev') }), h('dd', null, h('span', { class: 'pill ' + (l.uinput ? 'ok' : 'warn'), text: l.uinput ? t('yes') : t('no') }))),
+      !l.uinput ? h('div', { class: 'issue' }, h('div', { class: 'fix', text: t('input_help') }), cmd('playnowhost setup')) : null,
+      !cap ? h('div', { class: 'issue' }, h('div', { class: 'fix', text: t('cap_none_help') })) : null,
+      cap === 'portal' ? h('p', { class: 'muted small', text: t('cap_portal_help') }) : null,
+      cap && enc === 'software' ? h('p', { class: 'muted small', text: t('enc_sw_help') }) : null);
+  }
+
+  /* ── Linux: connection code (on Windows this is part of PlayNow for Windows) ── */
+  function cardP2p(p, refresh) {
+    function send(body) { api('/api/playnow/p2p', body).then(refresh).catch(fail); }
+    var devices = p.devices || [], connected = devices.filter(function (d) { return d.kind !== 'searching'; }).length;
+    return h('section', { class: 'card' }, h('h2', { text: t('p2p_title') }), h('p', { class: 'muted small', text: t('p2p_help') }),
+      p.on ? [
+        h('div', { class: 'code', text: p.code }),
+        h('div', { class: 'small ' + (p.state === 'no-relay' ? 'bad' : 'muted'), text: t('p2p_' + (p.state === 'off' ? 'starting' : p.state), connected) }),
+        p.nat === 'symmetric' ? h('p', { class: 'muted small', text: t('p2p_sym') }) : null,
+        devices.map(function (d) { return h('div', { class: 'small', text: d.name + ' · ' + t('kind_' + d.kind) + (d.ms >= 0 ? ' · ' + d.ms + ' ms' : '') }); }),
+        h('div', { class: 'row', style: 'margin-top:12px' },
+          h('button', { class: 'btn primary sm', onclick: function () { navigator.clipboard.writeText(p.code).then(function () { toast(t('p2p_copied')); }, fail); }, text: t('p2p_copy') }),
+          h('button', { class: 'btn sm', onclick: function () { if (confirm(t('p2p_new_ask'))) send({ renew: true }); }, text: t('p2p_new') }),
+          h('button', { class: 'btn sm', onclick: function () { send({ on: false }); }, text: t('p2p_off') })),
+      ] : h('button', { class: 'btn', onclick: function () {
+        modal(t('p2p_title'), h('p', { text: t('p2p_warn') }), function (close) {
+          return [h('button', { class: 'btn ghost', onclick: close, text: t('cancel') }),
+            h('button', { class: 'btn primary', onclick: function () { close(); send({ on: true }); }, text: t('p2p_on') })];
+        });
+      }, text: t('p2p_on') }));
+  }
+
+  /* ── Linux: update from here ── */
+  function updateRow(st, refresh) {
+    var u = st.update || {}, busy = u.state === 'checking' || u.state === 'downloading' || u.state === 'installing', admin = /^(deb|rpm)$/.test((st.linux || {}).package);
+    function go(action) { api('/api/playnow/host-update', { action: action }).then(refresh).catch(fail); }
+    return h('div', { style: 'margin-top:12px' },
+      u.state === 'failed' ? h('div', { class: 'issue bad' }, h('div', { class: 'fix', text: t('upd_failed', u.message) }))
+        : busy ? h('p', { class: 'muted small', text: t('upd_busy') + (u.state === 'downloading' ? ' ' + u.progress + '%' : '') })
+        : u.available ? h('p', { class: 'small', text: t('upd_ready', u.latest) })
+        : u.latest ? h('p', { class: 'muted small', text: t('upd_newest') }) : null,
+      u.available && admin && !busy ? h('p', { class: 'muted small', text: t('upd_admin') }) : null,
+      busy ? null : h('div', { class: 'row' }, u.available
+        ? h('button', { class: 'btn primary sm', onclick: function () { go('install'); }, text: t('upd_install', u.latest) })
+        : h('button', { class: 'btn sm', onclick: function () { go('check'); }, text: t('upd_check') })));
   }
 
   function loadIssues(box, max) {
@@ -306,7 +387,7 @@
       var body = h('div', null,
         field(t('name'), null, h('input', { type: 'text', value: m.name, oninput: function (e) { m.name = e.target.value; } })),
         field(t('display_mode'), t('display_mode_help'), h('input', { type: 'text', value: m.display_mode, placeholder: '1920x1080x60', oninput: function (e) { m.display_mode = e.target.value; } })),
-        field(t('always_vd'), null, sw(m.always_use_virtual_display, function (v) { m.always_use_virtual_display = v; }, t('always_vd'))),
+        linux ? null : field(t('always_vd'), null, sw(m.always_use_virtual_display, function (v) { m.always_use_virtual_display = v; }, t('always_vd'))),
         field(t('allow_cmds'), null, sw(m.allow_client_commands, function (v) { m.allow_client_commands = v; }, t('allow_cmds'))),
         field(t('legacy_order'), null, sw(m.enable_legacy_ordering, function (v) { m.enable_legacy_ordering = v; }, t('legacy_order'))),
         field(t('permissions'), null, h('div', { class: 'row' }, PERMS.map(function (p) {
@@ -371,8 +452,8 @@
           m['prep-cmd'] = e.target.value.split('\n').filter(Boolean).map(function (l) { var p = l.split('|'); return { do: p[0].trim(), undo: (p[1] || '').trim(), elevated: false }; });
         } })),
         field(t('cover'), null, h('input', { type: 'text', value: m['image-path'] || '', oninput: function (e) { m['image-path'] = e.target.value; } })),
-        field(t('use_vd'), null, sw(bool('virtual-display', false), function (v) { m['virtual-display'] = v; })),
-        field(t('scale'), null, h('input', { type: 'number', min: '20', max: '200', value: m['scale-factor'] || 100, oninput: function (e) { m['scale-factor'] = Number(e.target.value) || 100; } })),
+        linux ? null : field(t('use_vd'), null, sw(bool('virtual-display', false), function (v) { m['virtual-display'] = v; })),
+        linux ? null : field(t('scale'), null, h('input', { type: 'number', min: '20', max: '200', value: m['scale-factor'] || 100, oninput: function (e) { m['scale-factor'] = Number(e.target.value) || 100; } })),
         field(t('run_admin'), null, sw(bool('elevated', false), function (v) { m.elevated = v; })),
         field(t('auto_detach'), null, sw(bool('auto-detach', true), function (v) { m['auto-detach'] = v; })),
         field(t('wait_all'), null, sw(bool('wait-all', true), function (v) { m['wait-all'] = v; })),
@@ -391,7 +472,7 @@
     return shell(t('apps'), t('apps_sub'), h('div', null,
       h('div', { class: 'row', style: 'margin-bottom:12px' },
         h('button', { class: 'btn primary', onclick: function () { edit(null); }, text: t('add_app') }),
-        h('button', { class: 'btn', onclick: function () {
+        linux ? null : h('button', { class: 'btn', onclick: function () {
           if (hasPlayNow()) { toast(t('done')); return; }
           api('/api/apps', { name: 'PlayNow', cmd: '', 'auto-detach': true, 'wait-all': true, 'allow-client-commands': true }).then(load).catch(fail);
         }, text: t('add_playnow') })),
@@ -497,9 +578,19 @@
   var TAB_ORDER = ['general', 'video', 'encoder', 'display', 'audio', 'input', 'network', 'playnow', 'advanced'];
   var META = { status: 1, platform: 1, version: 1, vdisplayStatus: 1 };
 
+  /** The settings of a tab that exist on the host's system. */
+  function settingsOf(tab) {
+    if (!linux) return TABS[tab];
+    return TABS[tab].filter(function (d) { return X.settings[d[0]] !== null; }).map(function (d) {
+      var o = X.settings[d[0]];
+      return o ? [d[0], d[1], o[0], o[1], o[2], o[3]] : d;
+    }).concat(X.extra[tab] || []);
+  }
+
   function pageConfig() {
     var tab = (location.hash || '#general').slice(1);
-    if (TAB_ORDER.indexOf(tab) < 0) tab = 'general';
+    var order = TAB_ORDER.filter(function (k) { return !linux || X.hideTabs.indexOf(k) < 0; });
+    if (order.indexOf(tab) < 0) tab = 'general';
     var cfg = {}, dirty = false;
     var body = h('div', { class: 'card' });
     var bar = h('div', { class: 'savebar', hidden: true },
@@ -539,18 +630,19 @@
         }, text: t('add_key') })));
         return;
       }
-      TABS[tab].forEach(function (def) {
+      if (linux && tab === 'video') body.appendChild(h('p', { class: 'muted small', text: t('vd_none') }));
+      settingsOf(tab).forEach(function (def) {
         body.appendChild(field(lang === 'ko' ? def[5] : def[4], null, control(def), def[0]));
       });
     }
-    var tabs = h('div', { class: 'tabs', role: 'tablist' }, TAB_ORDER.map(function (k) {
+    var tabs = h('div', { class: 'tabs', role: 'tablist' }, order.map(function (k) {
       return h('a', { href: '#' + k, role: 'tab', class: k === tab ? 'on' : '', 'aria-selected': String(k === tab), onclick: function (e) {
         e.preventDefault(); tab = k; history.replaceState(null, '', '#' + k);
         Array.prototype.forEach.call(tabs.children, function (c) { c.className = c.getAttribute('href') === '#' + k ? 'on' : ''; c.setAttribute('aria-selected', String(c.className === 'on')); });
         drawTab();
       }, text: t('t_' + k) });
     }));
-    api('/api/config').then(function (r) { cfg = r; drawTab(); }).catch(fail);
+    api('/api/config').then(function (r) { if (setPlatform(r.platform)) return; cfg = r; drawTab(); }).catch(fail);
     window.onbeforeunload = function () { return dirty ? true : undefined; };
     return shell(t('settings'), null, h('div', null, tabs, body, bar));
   }
@@ -585,7 +677,7 @@
           h('label', { class: 'row small' }, sw(false, function (v) { onlyErr = v; drawLog(); }, t('errors_only')), t('errors_only')),
           h('button', { class: 'btn sm', onclick: load, text: t('refresh') })),
         logBox),
-      h('section', { class: 'card' }, h('h2', { text: t('reset_display') }), h('p', { class: 'muted', text: t('reset_display_help') }),
+      linux ? null : h('section', { class: 'card' }, h('h2', { text: t('reset_display') }), h('p', { class: 'muted', text: t('reset_display_help') }),
         h('button', { class: 'btn', onclick: function () { api('/api/reset-display-device-persistence', {}).then(function () { toast(t('done')); }).catch(fail); }, text: t('reset_display') })),
       h('section', { class: 'card' }, h('h2', { text: t('quick') }), h('div', { class: 'row' },
         h('button', { class: 'btn', onclick: restartHost, text: t('restart_host') }),

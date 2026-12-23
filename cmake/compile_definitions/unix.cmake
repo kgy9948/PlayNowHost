@@ -1,6 +1,7 @@
 # unix specific compile definitions
 # put anything here that applies to both linux and macos
 
+include_directories(SYSTEM ${CURL_INCLUDE_DIRS})
 list(APPEND SUNSHINE_EXTERNAL_LIBRARIES
         ${CURL_LIBRARIES})
 

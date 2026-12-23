@@ -1009,7 +1009,7 @@ namespace playnow::linux_host {
         } else if (s.value("available", false) && check_only) {
           say(L("A new version is ready: ", "새 버전이 있습니다: ") + s.value("latest", "") + "  → playnowhost update");
         } else if (!s.value("available", false)) {
-          say(L("This is the newest version: ", "최신 버전입니다: ") + PROJECT_VERSION);
+          say(L("This is the newest version: ", "최신 버전입니다: ") + std::string(PROJECT_VERSION));
         } else {
           say(L("Updated to ", "업데이트했습니다: ") + s.value("latest", ""));
         }

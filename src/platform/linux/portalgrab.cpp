@@ -1284,16 +1284,8 @@ namespace portal {
     int init(platf::mem_type_e hwdevice_type, const std::string &display_name, const ::video::config_t &config) {
       // calculate frame interval we should capture at
       framerate = config.framerate;
-      if (config.framerateX100 > 0) {
-        AVRational fps_strict = ::video::framerateX100_to_rational(config.framerateX100);
-        delay = std::chrono::nanoseconds(
-          (static_cast<int64_t>(fps_strict.den) * 1'000'000'000LL) / fps_strict.num
-        );
-        BOOST_LOG(info) << "[portalgrab] Requested frame rate [" << fps_strict.num << "/" << fps_strict.den << ", approx. " << av_q2d(fps_strict) << " fps]";
-      } else {
-        delay = std::chrono::nanoseconds {1s} / framerate;
-        BOOST_LOG(info) << "[portalgrab] Requested frame rate [" << framerate << "fps]";
-      }
+      delay = std::chrono::nanoseconds {1s} / framerate;
+      BOOST_LOG(info) << "[portalgrab] Requested frame rate [" << framerate << "fps]";
       mem_type = hwdevice_type;
 
       if (get_dmabuf_modifiers() < 0) {
@@ -1591,7 +1583,7 @@ namespace portal {
     void query_dmabuf_formats(EGLDisplay egl_display) {
       EGLint num_dmabuf_formats = 0;
       std::array<EGLint, MAX_DMABUF_FORMATS> dmabuf_formats = {0};
-      eglQueryDmaBufFormatsEXT(egl_display, MAX_DMABUF_FORMATS, dmabuf_formats.data(), &num_dmabuf_formats);
+      query_formats(egl_display, MAX_DMABUF_FORMATS, dmabuf_formats.data(), &num_dmabuf_formats);
 
       if (num_dmabuf_formats > MAX_DMABUF_FORMATS) {
         BOOST_LOG(warning) << "[portalgrab] Some DMA-BUF formats are being ignored"sv;
@@ -1605,7 +1597,7 @@ namespace portal {
 
         EGLint num_modifiers = 0;
         std::array<EGLuint64KHR, MAX_DMABUF_MODIFIERS> mods = {0};
-        eglQueryDmaBufModifiersEXT(egl_display, dmabuf_formats[i], MAX_DMABUF_MODIFIERS, mods.data(), nullptr, &num_modifiers);
+        query_modifiers(egl_display, dmabuf_formats[i], MAX_DMABUF_MODIFIERS, mods.data(), nullptr, &num_modifiers);
 
         if (num_modifiers > MAX_DMABUF_MODIFIERS) {
           BOOST_LOG(warning) << "[portalgrab] Some DMA-BUF modifiers are being ignored"sv;
@@ -1660,12 +1652,20 @@ namespace portal {
         }
       }
 
-      if (eglQueryDmaBufFormatsEXT && eglQueryDmaBufModifiersEXT) {
+      // EGL_EXT_image_dma_buf_import_modifiers, not in the bundled EGL loader
+      query_formats = reinterpret_cast<query_formats_t>(eglGetProcAddress("eglQueryDmaBufFormatsEXT"));
+      query_modifiers = reinterpret_cast<query_modifiers_t>(eglGetProcAddress("eglQueryDmaBufModifiersEXT"));
+      if (query_formats && query_modifiers) {
         query_dmabuf_formats(egl_display.get());
       }
 
       return 0;
     }
+
+    using query_formats_t = EGLBoolean (*)(EGLDisplay, EGLint, EGLint *, EGLint *);
+    using query_modifiers_t = EGLBoolean (*)(EGLDisplay, EGLint, EGLint, EGLuint64KHR *, EGLBoolean *, EGLint *);
+    query_formats_t query_formats = nullptr;
+    query_modifiers_t query_modifiers = nullptr;
 
     platf::mem_type_e mem_type;
     wl::display_t wl_display;
