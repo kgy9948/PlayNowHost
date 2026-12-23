@@ -10,7 +10,7 @@ on:
       version:
         description: Version (without v)
         required: true
-        default: 0.1.9
+        default: 0.1.10
 
 permissions:
   contents: read
@@ -31,7 +31,7 @@ jobs:
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     env:
-      VERSION: ${{ inputs.version || '0.1.9' }}
+      VERSION: ${{ inputs.version || '0.1.10' }}
       CCACHE_DIR: ${{ github.workspace }}/.ccache
       CCACHE_MAXSIZE: 400M
     steps:

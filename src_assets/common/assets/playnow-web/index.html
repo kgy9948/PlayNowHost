@@ -1,15 +1,18 @@
 <!doctype html>
-<html lang="en" data-theme="auto">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark light">
+  <meta name="theme-color" content="">
   <title>PlayNow Host</title>
   <link rel="icon" href="/assets/favicon.ico">
+  <link rel="stylesheet" href="/assets/nowtheme.css">
   <link rel="stylesheet" href="/assets/app.css">
+  <script src="/assets/nowtheme.js"></script>
   <script>
-    // Apply the saved theme before first paint (no flash)
-    (function () { try { var t = localStorage.getItem('pnh.theme') || 'auto'; document.documentElement.dataset.theme = t; } catch (e) {} })();
+    // Apply the saved theme before first paint (no flash). It is kept in this browser only.
+    NowTheme.init({ brand: '#A24DFF', key: 'pnh' });
   </script>
 </head>
 <body>

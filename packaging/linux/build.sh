@@ -55,7 +55,7 @@ static_curl() {
 }
 
 build() {
-  local version=${1:?version, for example 0.1.9}
+  local version=${1:?version, for example 0.1.10}
   export CC=gcc-$gcc CXX=g++-$gcc
   mkdir -p "$out"
   static_curl

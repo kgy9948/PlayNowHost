@@ -4,7 +4,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 root=$PWD
-version=${1:?version, for example 0.1.9}
+version=${1:?version, for example 0.1.10}
 out=${OUT:-$root/build-linux}
 stage=$out/stage dist=$out/dist work=$out/package
 misc=$root/src_assets/linux/misc

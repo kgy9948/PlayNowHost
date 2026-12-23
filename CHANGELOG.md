@@ -1,5 +1,19 @@
 # 변경 내역 · Changelog
 
+## 0.1.10
+
+- **설정 화면의 모양을 고를 수 있습니다.** 자동 · 심플 라이트 · 심플 다크에 라이트 플러스 · 다크 플러스(팔레트 24가지, 직접 만들기, 공유 코드)와 배치까지 다른 클로드 에디션이 생겼습니다. `스트리밍 설정 → 화면 모양` 에 있고, 고른 모양은 그 브라우저에만 저장됩니다.
+- **휴대폰과 태블릿에서 편해졌습니다.** 폭에 맞춰 메뉴가 옆이나 아래로 옮겨 가고, 저장 막대가 늘 손 닿는 곳에 있으며, 누르는 곳이 넉넉해졌습니다.
+- 테마를 바꿔도 적고 있던 내용이 지워지지 않습니다.
+- Windows 와 Linux 파일을 같은 코드에서 함께 냅니다.
+
+---
+
+- **Choose how the settings page looks.** Next to auto, simple light and simple dark there are Light Plus and Dark Plus (24 palettes, your own, share codes) and Claude Edition, which also has its own layout. Find it under Streaming settings → Look; the choice stays in that browser.
+- **Comfortable on phones and tablets.** The menu moves to the side or the bottom to fit the width, the save bar stays within reach and touch targets are larger.
+- Changing the theme no longer clears what you were typing.
+- Windows and Linux files now come from the same code.
+
 ## 0.1.9
 
 - **Linux 에서도 됩니다.** Ubuntu · Debian · Fedora · Arch · SteamOS 등 대부분의 배포판에서 AppImage, deb, rpm, tar.gz 로 설치합니다 (x64 · arm64).

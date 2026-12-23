@@ -46,7 +46,21 @@
       else el.setAttribute(k, v === true ? '' : v);
     }
     for (var j = 2; j < arguments.length; j++) add(el, arguments[j]);
+    if (tag === 'select') el.classList.add('nt-select');
+    else if (tag === 'textarea') el.classList.add('nt-area');
+    else if (tag === 'input' && /^(text|password|number)$/.test(el.type)) el.classList.add('nt-input');
+    else if (tag === 'section') section(el);
     return el;
+  }
+  /* A section is a heading, an optional explanation and a body; the theme decides how they stand together. */
+  function section(el) {
+    if (el.classList.contains('hero')) return;
+    el.classList.add('nt-sec');
+    var body = h('div', { class: 'nt-body' }), at = el.firstElementChild;
+    if (at && at.tagName === 'H2') at = at.nextElementSibling;
+    if (at && at.tagName === 'P') { at.className = 'nt-sub'; at = at.nextElementSibling; }
+    while (at) { var next = at.nextElementSibling; body.appendChild(at); at = next; }
+    if (body.firstChild) el.appendChild(body);
   }
   function add(el, c) {
     if (c == null || c === false) return;
@@ -84,6 +98,7 @@
     apps: 'M5 4h5v5H5zM14 4h5v5h-5zM5 15h5v5H5zM14 15h5v5h-5z',
     settings: 'M4 7h10M18 7h2M4 17h4M12 17h8M16 5v4M10 15v4',
     troubleshoot: 'M4 19h16M6 16l4-6 3 3 5-7',
+    look: 'M12 3a9 9 0 100 18c1.4 0 2-1 1.6-2.2-.5-1.6.5-2.8 2.1-2.8H18a3 3 0 003-3c0-5.5-4-10-9-10zM7.5 12.5v.01M9.5 8v.01M14.5 8v.01',
     account: 'M12 12a4 4 0 100-8 4 4 0 000 8zM4 20c1.5-4 4.5-6 8-6s6.5 2 8 6',
   };
   function icon(name) {
@@ -96,17 +111,14 @@
   }
 
   /* ── controls ── */
-  function seg(options, value, onpick) {
-    var el = h('div', { class: 'seg', role: 'radiogroup' });
-    options.forEach(function (o) {
-      el.appendChild(h('button', { type: 'button', role: 'radio', 'aria-checked': String(o[0] === value), class: o[0] === value ? 'on' : '',
-        onclick: function () { onpick(o[0]); }, text: o[1] }));
-    });
-    return el;
+  function seg(options, value, onpick, label) {
+    return h('div', { class: 'nt-seg', role: 'group', 'aria-label': label }, options.map(function (o) {
+      return h('button', { type: 'button', 'aria-pressed': String(o[0] === value), onclick: function () { onpick(o[0]); }, text: o[1] });
+    }));
   }
   function sw(checked, onchange, label) {
-    var input = h('input', { type: 'checkbox', checked: checked, 'aria-label': label || '', onchange: function () { onchange(input.checked); } });
-    return h('label', { class: 'switch' }, input, h('span'));
+    var input = h('input', { type: 'checkbox', role: 'switch', class: 'nt-switch', checked: checked, 'aria-label': label || '', onchange: function () { onchange(input.checked); } });
+    return input;
   }
   function modal(title, body, actions) {
     var bg = h('div', { class: 'modal-bg', onclick: function (e) { if (e.target === bg) close(); } });
@@ -125,25 +137,28 @@
   var app = document.getElementById('app');
   var pollTimer = null;
 
-  function setTheme(v) { store.set('pnh.theme', v); document.documentElement.dataset.theme = v; render(); }
-  function setLang(v) { store.set('pnh.lang', v); lang = v; document.documentElement.lang = v; render(); }
+  function themeSelect() {
+    var now = store.get('pnh.theme', 'auto');
+    var sel = h('select', { 'aria-label': t('theme'), onchange: function () { NowTheme.choose(sel.value); } }, NowTheme.IDS.map(function (id) { return h('option', { value: id, text: t('th_' + id) }); }));
+    sel.value = NowTheme.IDS.indexOf(now) < 0 ? 'auto' : now;
+    return sel;
+  }
+  function langSeg() { return seg([['ko', '한국어'], ['en', 'English']], lang, setLang, t('language')); }
+  function setLang(v) { store.set('pnh.lang', v); lang = v; document.documentElement.lang = v; NowTheme.init({ lang: v }); render(); }
 
-  function shell(title, sub, content) {
+  function shell(title, sub, content, dock) {
     var nav = [['/', 'overview'], ['/pin', 'pair'], ['/apps', 'apps'], ['/config', 'settings'], ['/troubleshooting', 'troubleshoot'], ['/password', 'account']];
-    var theme = store.get('pnh.theme', 'auto');
-    return h('div', { class: 'shell' },
-      h('aside', { class: 'side' },
+    return h('div', { class: 'nt-app' },
+      h('nav', { class: 'nt-nav', 'aria-label': t('menu') },
         h('div', { class: 'brand' }, h('img', { src: '/assets/icon-192.png', alt: '' }), h('div', null, 'PlayNow Host', h('small', { text: t('host_sub') }))),
-        h('nav', { class: 'nav', 'aria-label': 'Main' }, nav.map(function (n) {
-          return h('a', { href: n[0], class: route === n[0] ? 'on' : '', 'aria-current': route === n[0] ? 'page' : null }, icon(n[1]), t(n[1]));
-        })),
-        h('div', { class: 'grow' }),
-        h('div', { class: 'mini' },
-          seg([['auto', t('auto')], ['dark', t('dark')], ['light', t('light')]], theme, setTheme),
-          seg([['ko', '한국어'], ['en', 'EN']], lang, setLang))),
-      h('main', { class: 'main' },
-        h('div', { class: 'head' }, h('div', null, h('h1', { text: title }), sub ? h('p', { text: sub }) : null)),
-        content));
+        nav.map(function (n) {
+          return h('a', { href: n[0], 'aria-current': route === n[0] ? 'page' : null }, icon(n[1]), h('span', { text: t(n[1]) }));
+        }),
+        h('a', { class: 'foot', href: '/config#look' }, icon('look'), h('span', { text: t('t_look') }))),
+      h('main', { class: 'nt-page' },
+        h('header', { class: 'nt-head' }, h('h1', { text: title }), sub ? h('p', { text: sub }) : null),
+        content),
+      dock);
   }
 
   /* ── Overview ── */
@@ -172,7 +187,7 @@
       var state = stream.state || 'idle';
       var live = state === 'streaming' || state === 'connected';
       var c = stream.client || {};
-      var hero = h('section', { class: 'card hero wide' + (live ? ' live' : '') },
+      var hero = h('section', { class: 'hero wide' + (live ? ' live' : '') },
         h('div', { class: 'big' }, h('span', { class: 'pulse', 'aria-hidden': 'true' }), t(state === 'streaming' ? 'streaming' : state === 'connected' ? 'connected' : state === 'stopped' ? 'stopped' : 'idle')),
         state === 'streaming'
           ? h('div', { class: 'sub' }, (c.name || '') + ' · ' + (stream.app || '') + ' · ' + c.width + '×' + c.height + ' @ ' + c.fps + (c.hdr ? ' HDR' : '') + ' · ' + fmtSince(stream.since))
@@ -181,7 +196,7 @@
 
       // health
       var startOk = svc.start === 'auto' || svc.start === 'delayed-auto';
-      var health = h('section', { class: 'card' }, h('h2', { text: t('health') }),
+      var health = h('section', null, h('h2', { text: t('health') }),
         svc.start === 'missing' ? h('div', { class: 'issue bad' }, h('div', { class: 'fix', text: t('service_missing') })) : null,
         h('dl', { class: 'kv' },
           h('dt', { text: t('boot_start') }), h('dd', null, h('span', { class: 'pill ' + (startOk ? 'ok' : 'warn'), text: startOk ? t('yes') : t('no') })),
@@ -189,7 +204,7 @@
           h('dt', { text: t('restarts') }), h('dd', { text: String(ss.restarts || 0) }),
           ss.restarts ? [h('dt', { text: t('last_exit') }), h('dd', { class: 'mono', text: linux ? String(ss.last_exit_code) : '0x' + (ss.last_exit_code >>> 0).toString(16).toUpperCase() + ' · ' + (ss.last_exit || '') })] : null),
         (!startOk || !svc.recovery) && (linux || svc.start !== 'missing')
-          ? h('div', { class: 'row', style: 'margin-top:12px' }, h('button', { class: 'btn primary sm', onclick: function () {
+          ? h('div', { class: 'row', style: 'margin-top:12px' }, h('button', { class: 'nt-btn btn primary sm', onclick: function () {
               api('/api/playnow/service', { start: 'auto' }).then(function () { toast(t('done')); refresh(); }).catch(fail);
             }, text: t('fix_autostart') })) : null,
         (st.conflicts || []).length ? h('div', { class: 'issue bad', style: 'margin-top:12px' }, h('div', { class: 't', text: t('conflicts') }),
@@ -202,17 +217,17 @@
       }
 
       // PlayNow link
-      if (!linux) root.appendChild(h('section', { class: 'card' }, h('h2', { text: t('playnow_link') }),
+      if (!linux) root.appendChild(h('section', null, h('h2', { text: t('playnow_link') }),
         st.playnow_exe
           ? h('div', null, h('span', { class: 'pill ok', text: t('playnow_found') }), h('div', { class: 'mono muted', style: 'margin-top:6px', text: st.playnow_exe }))
           : h('div', { class: 'muted', text: t('playnow_missing') }),
         h('dl', { class: 'kv', style: 'margin-top:10px' },
           h('dt', { text: t('home_on_connect') }), h('dd', { text: { always: t('yes'), desktop: 'Desktop · PlayNow', never: t('no') }[st.home_mode] || st.home_mode }),
           h('dt', { text: t('match_res') }), h('dd', { text: st.match_resolution ? t('yes') : t('no') })),
-        h('div', { class: 'row', style: 'margin-top:10px' }, h('a', { class: 'btn sm', href: '/config#playnow', text: t('settings') }))));
+        h('div', { class: 'row', style: 'margin-top:10px' }, h('a', { class: 'nt-btn btn sm', href: '/config#playnow', text: t('settings') }))));
 
       // host info
-      root.appendChild(h('section', { class: 'card' }, h('h2', { text: 'PlayNow Host' }),
+      root.appendChild(h('section', null, h('h2', { text: 'PlayNow Host' }),
         h('dl', { class: 'kv' },
           h('dt', { text: t('host_name') }), h('dd', { text: st.name || '' }),
           h('dt', { text: t('version') }), h('dd', { text: st.version || '' }),
@@ -221,16 +236,16 @@
         linux ? updateRow(st, refresh) : null));
 
       // actions
-      root.appendChild(h('section', { class: 'card' }, h('h2', { text: t('quick') }),
+      root.appendChild(h('section', null, h('h2', { text: t('quick') }),
         h('div', { class: 'row' },
-          h('a', { class: 'btn primary', href: '/pin', text: t('open_pairing') }),
-          state === 'streaming' ? h('button', { class: 'btn', onclick: function () { api('/api/apps/close', {}).then(refresh).catch(fail); }, text: t('close_app') }) : null,
-          live ? h('button', { class: 'btn', onclick: disconnectAll, text: t('disconnect_all') }) : null,
-          h('button', { class: 'btn', onclick: restartHost, text: t('restart_host') }))));
+          h('a', { class: 'nt-btn btn primary', href: '/pin', text: t('open_pairing') }),
+          state === 'streaming' ? h('button', { class: 'nt-btn btn', onclick: function () { api('/api/apps/close', {}).then(refresh).catch(fail); }, text: t('close_app') }) : null,
+          live ? h('button', { class: 'nt-btn btn', onclick: disconnectAll, text: t('disconnect_all') }) : null,
+          h('button', { class: 'nt-btn btn', onclick: restartHost, text: t('restart_host') }))));
 
-      root.appendChild(h('section', { class: 'card wide' }, h('h2', { text: t('issues') }), issuesBox));
+      root.appendChild(h('section', { class: 'wide' }, h('h2', { text: t('issues') }), issuesBox));
     }
-    function refresh() { return api('/api/playnow/status').then(draw).catch(function (e) { if (e.message !== 'unauthorized') { clear(root).appendChild(h('div', { class: 'card wide issue', text: t('offline') })); } }); }
+    function refresh() { return api('/api/playnow/status').then(draw).catch(function (e) { if (e.message !== 'unauthorized') { clear(root).appendChild(h('div', { class: 'issue', text: t('offline') })); } }); }
     refresh();
     loadIssues(issuesBox, 4);
     pollTimer = setInterval(refresh, 3000);
@@ -241,7 +256,7 @@
   function cmd(text) { return h('code', { class: 'cmd', text: text }); }
   function cardComputer(l) {
     var cap = l.capture || '', enc = l.encoder || '';
-    return h('section', { class: 'card' }, h('h2', { text: t('pc_title') }),
+    return h('section', null, h('h2', { text: t('pc_title') }),
       h('dl', { class: 'kv pills' },
         h('dt', { text: t('capture') }), h('dd', null, h('span', { class: 'pill ' + (cap ? 'ok' : 'warn'), text: t('cap_' + (cap || 'none')) })),
         h('dt', { text: t('encoder') }), h('dd', null, h('span', { class: 'pill ' + (enc ? 'ok' : 'warn'), text: enc === 'software' ? t('enc_software') : enc ? { vaapi: 'VAAPI', nvenc: 'NVENC' }[enc] || enc : t('enc_none') })),
@@ -256,20 +271,20 @@
   function cardP2p(p, refresh) {
     function send(body) { api('/api/playnow/p2p', body).then(refresh).catch(fail); }
     var devices = p.devices || [], connected = devices.filter(function (d) { return d.kind !== 'searching'; }).length;
-    return h('section', { class: 'card' }, h('h2', { text: t('p2p_title') }), h('p', { class: 'muted small', text: t('p2p_help') }),
+    return h('section', null, h('h2', { text: t('p2p_title') }), h('p', { class: 'muted small', text: t('p2p_help') }),
       p.on ? [
         h('div', { class: 'code', text: p.code }),
         h('div', { class: 'small ' + (p.state === 'no-relay' ? 'bad' : 'muted'), text: t('p2p_' + (p.state === 'off' ? 'starting' : p.state), connected) }),
         p.nat === 'symmetric' ? h('p', { class: 'muted small', text: t('p2p_sym') }) : null,
         devices.map(function (d) { return h('div', { class: 'small', text: d.name + ' · ' + t('kind_' + d.kind) + (d.ms >= 0 ? ' · ' + d.ms + ' ms' : '') }); }),
         h('div', { class: 'row', style: 'margin-top:12px' },
-          h('button', { class: 'btn primary sm', onclick: function () { navigator.clipboard.writeText(p.code).then(function () { toast(t('p2p_copied')); }, fail); }, text: t('p2p_copy') }),
-          h('button', { class: 'btn sm', onclick: function () { if (confirm(t('p2p_new_ask'))) send({ renew: true }); }, text: t('p2p_new') }),
-          h('button', { class: 'btn sm', onclick: function () { send({ on: false }); }, text: t('p2p_off') })),
-      ] : h('button', { class: 'btn', onclick: function () {
+          h('button', { class: 'nt-btn btn primary sm', onclick: function () { navigator.clipboard.writeText(p.code).then(function () { toast(t('p2p_copied')); }, fail); }, text: t('p2p_copy') }),
+          h('button', { class: 'nt-btn btn sm', onclick: function () { if (confirm(t('p2p_new_ask'))) send({ renew: true }); }, text: t('p2p_new') }),
+          h('button', { class: 'nt-btn btn sm', onclick: function () { send({ on: false }); }, text: t('p2p_off') })),
+      ] : h('button', { class: 'nt-btn btn', onclick: function () {
         modal(t('p2p_title'), h('p', { text: t('p2p_warn') }), function (close) {
-          return [h('button', { class: 'btn ghost', onclick: close, text: t('cancel') }),
-            h('button', { class: 'btn primary', onclick: function () { close(); send({ on: true }); }, text: t('p2p_on') })];
+          return [h('button', { class: 'nt-btn btn quiet', onclick: close, text: t('cancel') }),
+            h('button', { class: 'nt-btn btn primary', onclick: function () { close(); send({ on: true }); }, text: t('p2p_on') })];
         });
       }, text: t('p2p_on') }));
   }
@@ -285,8 +300,8 @@
         : u.latest ? h('p', { class: 'muted small', text: t('upd_newest') }) : null,
       u.available && admin && !busy ? h('p', { class: 'muted small', text: t('upd_admin') }) : null,
       busy ? null : h('div', { class: 'row' }, u.available
-        ? h('button', { class: 'btn primary sm', onclick: function () { go('install'); }, text: t('upd_install', u.latest) })
-        : h('button', { class: 'btn sm', onclick: function () { go('check'); }, text: t('upd_check') })));
+        ? h('button', { class: 'nt-btn btn primary sm', onclick: function () { go('install'); }, text: t('upd_install', u.latest) })
+        : h('button', { class: 'nt-btn btn sm', onclick: function () { go('check'); }, text: t('upd_check') })));
   }
 
   function loadIssues(box, max) {
@@ -335,10 +350,10 @@
       }, onkeydown: function (e) { if (e.key === 'Backspace' && !e.target.value && digits[i - 1]) digits[i - 1].focus(); } });
     });
     var nameIn = h('input', { type: 'text', placeholder: 'Galaxy, Retroid…', 'aria-label': t('device_name') });
-    wrap.appendChild(h('section', { class: 'card' }, h('h2', { text: t('pin_title') }), h('p', { class: 'muted', text: t('pin_help') }),
+    wrap.appendChild(h('section', null, h('h2', { text: t('pin_title') }), h('p', { class: 'muted', text: t('pin_help') }),
       h('div', { class: 'pin' }, digits),
       h('div', { style: 'margin-top:12px' }, h('label', { class: 'small muted', text: t('device_name') }), nameIn),
-      h('div', { class: 'row', style: 'margin-top:12px' }, h('button', { class: 'btn primary', onclick: function () {
+      h('div', { class: 'row', style: 'margin-top:12px' }, h('button', { class: 'nt-btn btn primary', onclick: function () {
         var pin = digits.map(function (d) { return d.value; }).join('');
         if (pin.length !== 4) { digits[0].focus(); return; }
         api('/api/pin', { pin: pin, name: nameIn.value || 'PlayNow device' }).then(function (r) {
@@ -348,9 +363,9 @@
       }, text: t('pair_btn') }))));
     // OTP
     var pass = h('input', { type: 'text', 'aria-label': t('passphrase'), placeholder: t('passphrase') });
-    var otpOut = h('div', { class: 'big', style: 'font-size:30px;font-weight:800;letter-spacing:.2em;margin-top:10px' });
-    wrap.appendChild(h('section', { class: 'card' }, h('h2', { text: t('otp_title') }), h('p', { class: 'muted', text: t('otp_help') }), pass,
-      h('div', { class: 'row', style: 'margin-top:10px' }, h('button', { class: 'btn', onclick: function () {
+    var otpOut = h('div', { class: 'otp' });
+    wrap.appendChild(h('section', null, h('h2', { text: t('otp_title') }), h('p', { class: 'muted', text: t('otp_help') }), pass,
+      h('div', { class: 'row', style: 'margin-top:10px' }, h('button', { class: 'nt-btn btn', onclick: function () {
         if (pass.value.length < 4) { pass.focus(); return; }
         api('/api/otp', { passphrase: pass.value, deviceName: nameIn.value || '' }).then(function (r) {
           otpOut.textContent = r.otp || ''; if (!r.otp && r.message) toast(r.message, true);
@@ -358,8 +373,8 @@
       }, text: t('generate') })), otpOut));
     // devices
     var list = h('div', { class: 'list' });
-    wrap.appendChild(h('section', { class: 'card wide' }, h('div', { class: 'row' }, h('h2', { text: t('devices') }), h('div', { class: 'sp' }),
-      h('button', { class: 'btn sm danger', onclick: function () {
+    wrap.appendChild(h('section', { class: 'wide' }, h('h2', { text: t('devices') }), h('div', { class: 'row end' },
+      h('button', { class: 'nt-btn btn sm danger', onclick: function () {
         if (confirm(t('confirm_unpair_all'))) api('/api/clients/unpair-all', {}).then(loadDevices).catch(fail);
       }, text: t('unpair_all') })), list));
     function loadDevices() {
@@ -369,15 +384,15 @@
         if (!certs.length) { list.appendChild(h('div', { class: 'muted', text: t('no_devices') })); return; }
         certs.forEach(function (c) {
           list.appendChild(h('div', { class: 'item' },
-            h('div', { class: 'cover', 'aria-hidden': 'true', text: (c.name || '?').slice(0, 1).toUpperCase(), style: 'width:40px;height:40px;border-radius:50%' }),
-            h('div', null, h('div', { class: 't' }, c.name || c.uuid, c.connected ? h('span', { class: 'pill ok', style: 'margin-left:8px', text: t('online') }) : null),
-              h('div', { class: 's', text: (c.display_mode ? c.display_mode + ' · ' : '') + (c.always_use_virtual_display ? t('virtual_display') : '') })),
-            h('div', { class: 'sp' }),
-            c.connected ? h('button', { class: 'btn sm', onclick: function () { api('/api/clients/disconnect', { uuid: c.uuid }).then(loadDevices).catch(fail); }, text: t('disconnect') }) : null,
-            h('button', { class: 'btn sm', onclick: function () { editDevice(c); }, text: t('edit_profile') }),
-            h('button', { class: 'btn sm danger', onclick: function () {
+            h('div', { class: 'cover round', 'aria-hidden': 'true', text: (c.name || '?').slice(0, 1).toUpperCase() }),
+            h('div', { class: 'what' }, h('div', { class: 't' }, c.name || c.uuid, c.connected ? h('span', { class: 'pill ok', style: 'margin-left:8px', text: t('online') }) : null),
+              h('div', { class: 's', text: [c.display_mode, c.always_use_virtual_display ? t('virtual_display') : ''].filter(Boolean).join(' · ') })),
+            h('div', { class: 'row acts' },
+            c.connected ? h('button', { class: 'nt-btn btn sm', onclick: function () { api('/api/clients/disconnect', { uuid: c.uuid }).then(loadDevices).catch(fail); }, text: t('disconnect') }) : null,
+            h('button', { class: 'nt-btn btn sm', onclick: function () { editDevice(c); }, text: t('edit_profile') }),
+            h('button', { class: 'nt-btn btn sm danger', onclick: function () {
               if (confirm(t('confirm_unpair', c.name))) api('/api/clients/unpair', { uuid: c.uuid }).then(loadDevices).catch(fail);
-            }, text: t('unpair') })));
+            }, text: t('unpair') }))));
         });
       }).catch(fail);
     }
@@ -392,11 +407,11 @@
         field(t('legacy_order'), null, sw(m.enable_legacy_ordering, function (v) { m.enable_legacy_ordering = v; }, t('legacy_order'))),
         field(t('permissions'), null, h('div', { class: 'row' }, PERMS.map(function (p) {
           var cb = h('input', { type: 'checkbox', checked: (m.perm & p[1]) !== 0, onchange: function () { m.perm = cb.checked ? (m.perm | p[1]) : (m.perm & ~p[1]); } });
-          return h('label', { class: 'row small', style: 'gap:4px' }, cb, lang === 'ko' ? p[3] : p[2]);
+          return h('label', { class: 'perm small' }, cb, lang === 'ko' ? p[3] : p[2]);
         }))));
       modal(t('edit_profile') + ' · ' + c.name, body, function (close) {
-        return [h('button', { class: 'btn ghost', onclick: close, text: t('cancel') }),
-          h('button', { class: 'btn primary', onclick: function () {
+        return [h('button', { class: 'nt-btn btn quiet', onclick: close, text: t('cancel') }),
+          h('button', { class: 'nt-btn btn primary', onclick: function () {
             api('/api/clients/update', Object.assign({ uuid: c.uuid }, m)).then(function () { close(); toast(t('done')); loadDevices(); }).catch(fail);
           }, text: t('save') })];
       });
@@ -422,16 +437,16 @@
         var running = data.current_app && a.uuid === data.current_app;
         list.appendChild(h('div', { class: 'item' },
           h('div', { class: 'cover', 'aria-hidden': 'true', text: (a.name || '?').slice(0, 1).toUpperCase() }),
-          h('div', null, h('div', { class: 't' }, a.name, running ? h('span', { class: 'pill ok', style: 'margin-left:8px', text: t('running') }) : null),
+          h('div', { class: 'what' }, h('div', { class: 't' }, a.name, running ? h('span', { class: 'pill ok', style: 'margin-left:8px', text: t('running') }) : null),
             h('div', { class: 's mono', text: a.cmd || (a.detached && a.detached.length ? a.detached[0] : 'Desktop') })),
-          h('div', { class: 'sp' }),
-          h('button', { class: 'btn sm ghost', 'aria-label': t('up'), disabled: i === 0, onclick: function () { move(i, -1); }, text: '↑' }),
-          h('button', { class: 'btn sm ghost', 'aria-label': t('down'), disabled: i === data.apps.length - 1, onclick: function () { move(i, 1); }, text: '↓' }),
-          h('button', { class: 'btn sm', onclick: function () { api('/api/apps/launch', { uuid: a.uuid }).then(function () { toast(t('done')); load(); }).catch(fail); }, text: t('launch') }),
-          h('button', { class: 'btn sm', onclick: function () { edit(a); }, text: t('edit') }),
-          h('button', { class: 'btn sm danger', onclick: function () {
+          h('div', { class: 'row acts' },
+          h('button', { class: 'nt-btn btn sm quiet', 'aria-label': t('up'), disabled: i === 0, onclick: function () { move(i, -1); }, text: '↑' }),
+          h('button', { class: 'nt-btn btn sm quiet', 'aria-label': t('down'), disabled: i === data.apps.length - 1, onclick: function () { move(i, 1); }, text: '↓' }),
+          h('button', { class: 'nt-btn btn sm', onclick: function () { api('/api/apps/launch', { uuid: a.uuid }).then(function () { toast(t('done')); load(); }).catch(fail); }, text: t('launch') }),
+          h('button', { class: 'nt-btn btn sm', onclick: function () { edit(a); }, text: t('edit') }),
+          h('button', { class: 'nt-btn btn sm danger', onclick: function () {
             if (confirm(t('confirm_delete', a.name))) api('/api/apps/delete', { uuid: a.uuid }).then(load).catch(fail);
-          }, text: t('del') })));
+          }, text: t('del') }))));
       });
     }
     function move(i, d) {
@@ -460,8 +475,8 @@
         field(t('allow_cmds'), null, sw(bool('allow-client-commands', true), function (v) { m['allow-client-commands'] = v; })),
         field(t('exit_timeout'), null, h('input', { type: 'number', min: '0', value: m['exit-timeout'] != null ? m['exit-timeout'] : 5, oninput: function (e) { m['exit-timeout'] = Number(e.target.value) || 0; } })));
       modal(a ? t('edit') + ' · ' + a.name : t('add_app'), body, function (close) {
-        return [h('button', { class: 'btn ghost', onclick: close, text: t('cancel') }),
-          h('button', { class: 'btn primary', onclick: function () {
+        return [h('button', { class: 'nt-btn btn quiet', onclick: close, text: t('cancel') }),
+          h('button', { class: 'nt-btn btn primary', onclick: function () {
             if (!m.name) return;
             api('/api/apps', m).then(function () { close(); toast(t('done')); load(); }).catch(fail);
           }, text: t('save') })];
@@ -471,8 +486,8 @@
     load();
     return shell(t('apps'), t('apps_sub'), h('div', null,
       h('div', { class: 'row', style: 'margin-bottom:12px' },
-        h('button', { class: 'btn primary', onclick: function () { edit(null); }, text: t('add_app') }),
-        linux ? null : h('button', { class: 'btn', onclick: function () {
+        h('button', { class: 'nt-btn btn primary', onclick: function () { edit(null); }, text: t('add_app') }),
+        linux ? null : h('button', { class: 'nt-btn btn', onclick: function () {
           if (hasPlayNow()) { toast(t('done')); return; }
           api('/api/apps', { name: 'PlayNow', cmd: '', 'auto-detach': true, 'wait-all': true, 'allow-client-commands': true }).then(load).catch(fail);
         }, text: t('add_playnow') })),
@@ -575,7 +590,7 @@
       ['playnow_exe_path', TXT, '', null, 'Path to PlayNow.exe (empty = find automatically)', 'PlayNow.exe 경로 (비우면 자동으로 찾기)'],
     ],
   };
-  var TAB_ORDER = ['general', 'video', 'encoder', 'display', 'audio', 'input', 'network', 'playnow', 'advanced'];
+  var TAB_ORDER = ['general', 'video', 'encoder', 'display', 'audio', 'input', 'network', 'playnow', 'look', 'advanced'];
   var META = { status: 1, platform: 1, version: 1, vdisplayStatus: 1 };
 
   /** The settings of a tab that exist on the host's system. */
@@ -592,11 +607,11 @@
     var order = TAB_ORDER.filter(function (k) { return !linux || X.hideTabs.indexOf(k) < 0; });
     if (order.indexOf(tab) < 0) tab = 'general';
     var cfg = {}, dirty = false;
-    var body = h('div', { class: 'card' });
-    var bar = h('div', { class: 'savebar', hidden: true },
-      h('span', { class: 'muted', text: t('unsaved') }), h('div', { class: 'sp' }),
-      h('button', { class: 'btn', onclick: function () { save(false); }, text: t('save') }),
-      h('button', { class: 'btn primary', onclick: function () { save(true); }, text: t('save_restart') }));
+    var body = h('div', { class: 'nt-sec' });
+    var bar = h('div', { class: 'nt-dock', hidden: true },
+      h('span', { class: 'grow', text: t('unsaved') }),
+      h('button', { class: 'nt-btn btn', onclick: function () { save(false); }, text: t('save') }),
+      h('button', { class: 'nt-btn btn primary', onclick: function () { save(true); }, text: t('save_restart') }));
     function mark() { dirty = true; bar.hidden = false; }
     function save(restart) {
       var out = {};
@@ -606,26 +621,32 @@
         if (restart) restartHost(); else toast(t('saved'));
       }).catch(fail);
     }
+    function ownLang(s) { var m = /^(.+) \/ (.*[가-힣].*)$/.exec(s); return m ? m[lang === 'ko' ? 2 : 1] : s; } // "Auto / 자동"
     function control(def) {
       var key = def[0], type = def[1], dflt = def[2], cur = cfg[key];
       var val = cur == null || cur === '' ? dflt : cur;
       if (type === B) return sw(val === 'true' || val === 'enabled' || val === '1', function (v) { cfg[key] = v ? 'true' : 'false'; mark(); }, key);
       if (type === SEL) {
         var sel = h('select', { 'aria-label': key, onchange: function () { cfg[key] = sel.value; mark(); } });
-        def[3].forEach(function (o) { sel.appendChild(h('option', { value: o[0], text: o[1] + (o[0] === dflt ? '  · ' + t('default_v') : '') })); });
+        def[3].forEach(function (o) { sel.appendChild(h('option', { value: o[0], text: ownLang(o[1]) + (o[0] === dflt ? '  · ' + t('default_v') : '') })); });
         sel.value = val; return sel;
       }
       return h('input', { type: type === NUM ? 'number' : 'text', value: cur || '', placeholder: dflt, 'aria-label': key, oninput: function (e) { cfg[key] = e.target.value; mark(); } });
     }
     function drawTab() {
       clear(body);
+      if (tab === 'look') { // stays in this browser, so it never needs saving
+        var look = h('div'); body.appendChild(look); NowTheme.picker(look, { lang: lang });
+        body.appendChild(h('div', { class: 'nt-row' }, h('span', { text: t('language') }), langSeg()));
+        return;
+      }
       if (tab === 'advanced') {
         body.appendChild(h('p', { class: 'muted', text: t('adv_help') }));
         Object.keys(cfg).filter(function (k) { return !META[k]; }).sort().forEach(function (k) {
           body.appendChild(field(k, null, h('input', { type: 'text', value: cfg[k], oninput: function (e) { cfg[k] = e.target.value; mark(); } })));
         });
         var nk = h('input', { type: 'text', placeholder: 'key' });
-        body.appendChild(h('div', { class: 'row', style: 'margin-top:12px' }, nk, h('button', { class: 'btn', onclick: function () {
+        body.appendChild(h('div', { class: 'row', style: 'margin-top:12px' }, nk, h('button', { class: 'nt-btn btn', onclick: function () {
           var k = nk.value.trim(); if (!k) return; if (!(k in cfg)) cfg[k] = ''; drawTab();
         }, text: t('add_key') })));
         return;
@@ -636,15 +657,21 @@
       });
     }
     var tabs = h('div', { class: 'tabs', role: 'tablist' }, order.map(function (k) {
-      return h('a', { href: '#' + k, role: 'tab', class: k === tab ? 'on' : '', 'aria-selected': String(k === tab), onclick: function (e) {
-        e.preventDefault(); tab = k; history.replaceState(null, '', '#' + k);
-        Array.prototype.forEach.call(tabs.children, function (c) { c.className = c.getAttribute('href') === '#' + k ? 'on' : ''; c.setAttribute('aria-selected', String(c.className === 'on')); });
-        drawTab();
-      }, text: t('t_' + k) });
+      return h('a', { href: '#' + k, role: 'tab', onclick: function (e) { e.preventDefault(); history.replaceState(null, '', '#' + k); pick(k); }, text: t('t_' + k) });
     }));
-    api('/api/config').then(function (r) { if (setPlatform(r.platform)) return; cfg = r; drawTab(); }).catch(fail);
+    function pick(k) {
+      if (order.indexOf(k) < 0) return;
+      tab = k;
+      Array.prototype.forEach.call(tabs.children, function (c) {
+        var on = c.getAttribute('href') === '#' + k; c.className = on ? 'on' : ''; c.setAttribute('aria-selected', String(on));
+        if (on && tabs.scrollWidth > tabs.clientWidth) tabs.scrollLeft = c.offsetLeft - tabs.offsetLeft - 40;
+      });
+      drawTab();
+    }
+    window.onhashchange = function () { pick(location.hash.slice(1)); };
+    api('/api/config').then(function (r) { if (setPlatform(r.platform)) return; cfg = r; pick(tab); }).catch(fail);
     window.onbeforeunload = function () { return dirty ? true : undefined; };
-    return shell(t('settings'), null, h('div', null, tabs, body, bar));
+    return shell(t('settings'), null, h('div', { class: 'config' }, tabs, body), bar);
   }
 
   /* ── Status & logs ── */
@@ -671,17 +698,17 @@
     }
     load();
     return shell(t('troubleshoot'), null, h('div', { class: 'grid' },
-      h('section', { class: 'card wide' }, h('h2', { text: t('issues') }), issues),
-      h('section', { class: 'card wide' },
-        h('div', { class: 'row', style: 'margin-bottom:10px' }, h('h2', { text: t('logs'), style: 'margin:0' }), h('div', { class: 'sp' }), filter,
-          h('label', { class: 'row small' }, sw(false, function (v) { onlyErr = v; drawLog(); }, t('errors_only')), t('errors_only')),
-          h('button', { class: 'btn sm', onclick: load, text: t('refresh') })),
+      h('section', { class: 'wide' }, h('h2', { text: t('issues') }), issues),
+      h('section', { class: 'wide' },
+        h('h2', { text: t('logs') }), h('div', { class: 'row end' }, filter,
+          h('label', { class: 'perm small' }, sw(false, function (v) { onlyErr = v; drawLog(); }, t('errors_only')), t('errors_only')),
+          h('button', { class: 'nt-btn btn sm', onclick: load, text: t('refresh') })),
         logBox),
-      linux ? null : h('section', { class: 'card' }, h('h2', { text: t('reset_display') }), h('p', { class: 'muted', text: t('reset_display_help') }),
-        h('button', { class: 'btn', onclick: function () { api('/api/reset-display-device-persistence', {}).then(function () { toast(t('done')); }).catch(fail); }, text: t('reset_display') })),
-      h('section', { class: 'card' }, h('h2', { text: t('quick') }), h('div', { class: 'row' },
-        h('button', { class: 'btn', onclick: restartHost, text: t('restart_host') }),
-        h('button', { class: 'btn danger', onclick: function () { if (confirm(t('stop_host') + '?')) api('/api/quit', {}).catch(function () {}); }, text: t('stop_host') })))));
+      linux ? null : h('section', null, h('h2', { text: t('reset_display') }), h('p', { class: 'muted', text: t('reset_display_help') }),
+        h('button', { class: 'nt-btn btn', onclick: function () { api('/api/reset-display-device-persistence', {}).then(function () { toast(t('done')); }).catch(fail); }, text: t('reset_display') })),
+      h('section', null, h('h2', { text: t('quick') }), h('div', { class: 'row' },
+        h('button', { class: 'nt-btn btn', onclick: restartHost, text: t('restart_host') }),
+        h('button', { class: 'nt-btn btn danger', onclick: function () { if (confirm(t('stop_host') + '?')) api('/api/quit', {}).catch(function () {}); }, text: t('stop_host') })))));
   }
 
   /* ── Account ── */
@@ -689,25 +716,23 @@
     var f = { currentUsername: '', currentPassword: '', newUsername: '', newPassword: '', confirmNewPassword: '' };
     function inp(k, type, label) { return field(label, null, h('input', { type: type, autocomplete: type === 'password' ? 'new-password' : 'username', oninput: function (e) { f[k] = e.target.value; } })); }
     return shell(t('account'), null, h('div', { class: 'grid' },
-      h('section', { class: 'card wide' },
+      h('section', { class: 'wide' }, h('h2', { text: t('acc_login') }),
         inp('currentUsername', 'text', t('current_user')), inp('currentPassword', 'password', t('current_pw')),
         inp('newUsername', 'text', t('new_user')), inp('newPassword', 'password', t('new_pw')), inp('confirmNewPassword', 'password', t('confirm_pw')),
-        h('div', { class: 'row', style: 'margin-top:12px' }, h('button', { class: 'btn primary', onclick: function () {
+        h('div', { class: 'row', style: 'margin-top:12px' }, h('button', { class: 'nt-btn btn primary', onclick: function () {
           if (f.newPassword !== f.confirmNewPassword) { toast(t('pw_mismatch'), true); return; }
           api('/api/password', f).then(function () { toast(t('done')); setTimeout(function () { location.href = '/login'; }, 1000); }).catch(fail);
         }, text: t('change') }))),
-      h('section', { class: 'card wide' }, h('p', { class: 'muted small', text: t('license') }))));
+      h('section', { class: 'wide' }, h('h2', { text: t('acc_about') }), h('div', { class: 'muted small', text: t('license') }))));
   }
 
   /* ── Login / Welcome ── */
   function authCard(title, sub, fields, btn, onsubmit) {
-    var form = h('form', { class: 'stack', onsubmit: function (e) { e.preventDefault(); onsubmit(); } }, fields, h('button', { class: 'btn primary', type: 'submit', text: btn }));
-    return h('div', { class: 'auth' }, h('div', { class: 'card' },
+    var form = h('form', { class: 'stack', onsubmit: function (e) { e.preventDefault(); onsubmit(); } }, fields, h('button', { class: 'nt-btn btn primary', type: 'submit', text: btn }));
+    return h('div', { class: 'auth' }, h('div', { class: 'nt-box' },
       h('img', { class: 'logo', src: '/assets/icon-192.png', alt: '' }),
-      h('h1', { style: 'margin:0;font-size:22px', text: title }), sub ? h('p', { class: 'muted', text: sub }) : null, form,
-      h('div', { class: 'row', style: 'margin-top:16px' },
-        seg([['auto', t('auto')], ['dark', t('dark')], ['light', t('light')]], store.get('pnh.theme', 'auto'), setTheme),
-        seg([['ko', '한국어'], ['en', 'EN']], lang, setLang))));
+      h('h1', { text: title }), sub ? h('p', { class: 'muted', text: sub }) : null, form,
+      h('div', { class: 'mini' }, themeSelect(), langSeg())));
   }
   function pageLogin() {
     var u = h('input', { type: 'text', autocomplete: 'username', placeholder: t('username'), 'aria-label': t('username') });

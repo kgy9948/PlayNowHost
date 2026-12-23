@@ -90,8 +90,8 @@ cpack -G NSIS --config ./build/CPackConfig.cmake   # installer
 git clone https://github.com/kgy9948/PlayNowHost.git && cd PlayNowHost
 packaging/linux/build.sh submodules
 packaging/linux/build.sh deps              # apt packages and GCC 13 (asks for sudo)
-packaging/linux/build.sh build 0.1.9       # → build-linux/stage
-packaging/linux/package.sh 0.1.9           # → build-linux/dist: AppImage, deb, rpm, tar.gz
+packaging/linux/build.sh build 0.1.10      # → build-linux/stage
+packaging/linux/package.sh 0.1.10          # → build-linux/dist: AppImage, deb, rpm, tar.gz
 packaging/linux/smoke-test.sh
 ```
 
