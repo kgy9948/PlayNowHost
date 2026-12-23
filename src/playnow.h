@@ -95,6 +95,11 @@ namespace playnow {
   nlohmann::json update_state();
   /** action "check" or "install" (in the background). False with err when it cannot start (busy, streaming, …). */
   bool update_start(const std::string &action, bool force, std::string &err);
+#ifdef __linux__
+  /** The same for the command line: look for a newer file of this kind / download, check and install it. */
+  bool update_check(std::string &err);
+  bool update_install(std::string &err);
+#endif
 
   // ── Streaming sound (where the PC's sound plays while streaming) ──
   // mode: "phone" (PC goes silent when a virtual speaker exists), "pc" (PC default device only, the phone mutes),
@@ -134,6 +139,9 @@ namespace playnow {
    * @return Exit code, or -1 when the app or the arguments were refused, or the command did not finish in 20 s.
    */
   int now_run(const std::string &app, const std::string &args, bool open, std::string &output);
+
+  /** Write the status file again (something outside this file changed). */
+  void refresh_status();
 
   /** A device is waiting for its pairing PIN (true) or pairing ended (false). Shown in the status file as "pairing". */
   void pairing(bool waiting);

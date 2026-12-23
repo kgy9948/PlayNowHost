@@ -914,6 +914,9 @@ namespace nvhttp {
     tree.put("root.hostname", config::nvhttp.sunshine_name);
     // PlayNow Host: let PlayNow Android recognise this host and whether PlayNow PC is installed
     tree.put("root.PlayNowHost", 1);
+#ifdef __linux__
+    tree.put("root.PlayNowPlatform", "linux");
+#endif
     tree.put("root.PlayNowAvailable", playnow::has_home(playnow::find_exe()) ? 1 : 0);
 
     tree.put("root.appversion", VERSION);

@@ -41,6 +41,11 @@
 #include "utility.h"
 #include "uuid.h"
 #include "playnow.h"
+#ifdef __linux__
+  #include "playnow_linux.h"
+  #include "playnow_p2p.h"
+  #include "video.h"
+#endif
 #ifdef _WIN32
   #include "platform/windows/misc.h"
 #endif
@@ -1688,6 +1693,53 @@ namespace confighttp {
    */
   // ── PlayNow Host additions ──────────────────────────────────────────────
 
+#ifdef __linux__
+  /** POST {on: bool} | {renew: true} /api/playnow/p2p: connection code (on Windows PlayNow for Windows does this). */
+  void setPlayNowP2p(resp_https_t response, req_https_t request) {
+    if (!validateContentType(response, request, "application/json") || !authenticate(response, request)) {
+      return;
+    }
+    try {
+      auto in = nlohmann::json::parse(request->content.string());
+      bool ok = true;
+      if (in.contains("renew") && in["renew"].is_boolean() && in["renew"].get<bool>()) {
+        ok = playnow::p2p::renew();
+      } else if (in.contains("on") && in["on"].is_boolean()) {
+        ok = playnow::p2p::set(in["on"].get<bool>());
+      }
+      if (!ok) {
+        bad_request(response, request, "Could not save the setting");
+        return;
+      }
+      auto s = playnow::p2p::state();
+      s["status"] = true;
+      send_response(response, s);
+    } catch (const std::exception &e) {
+      bad_request(response, request, e.what());
+    }
+  }
+
+  /** POST {action: check | install} /api/playnow/host-update: updating from the settings page. */
+  void setPlayNowHostUpdate(resp_https_t response, req_https_t request) {
+    if (!validateContentType(response, request, "application/json") || !authenticate(response, request)) {
+      return;
+    }
+    try {
+      auto in = nlohmann::json::parse(request->content.string());
+      std::string err;
+      bool ok = playnow::update_start(in.value("action", "check"), false, err);
+      auto s = playnow::update_state();
+      s["status"] = ok;
+      if (!ok) {
+        s["error"] = err;
+      }
+      send_response(response, s);
+    } catch (const std::exception &e) {
+      bad_request(response, request, e.what());
+    }
+  }
+#endif
+
   namespace {
     nlohmann::json read_json_file(const fs::path &path) {
       try {
@@ -1805,6 +1857,13 @@ namespace confighttp {
     out["service"] = service_info();
     out["conflicts"] = conflicting_services();
     out["vdisplayStatus"] = (int) proc::vDisplayDriverStatus;
+#elif defined(__linux__)
+    out["service"] = playnow::linux_host::service_state();
+    out["conflicts"] = playnow::linux_host::conflicts();
+    out["linux"] = playnow::linux_host::checks();
+    out["linux"]["encoder"] = video::active_encoder();
+    out["p2p"] = playnow::p2p::state();
+    out["update"] = playnow::update_state();
 #endif
     send_response(response, out);
   }
@@ -1851,6 +1910,12 @@ namespace confighttp {
       CloseServiceHandle(scm);
       if (!ok) {
         bad_request(response, request, "Could not change the service start type");
+        return;
+      }
+#elif defined(__linux__)
+      std::string err;
+      if (!(start == "demand" ? playnow::linux_host::service_remove(err) : playnow::linux_host::service_install(err))) {
+        bad_request(response, request, err.c_str());
         return;
       }
 #endif
@@ -1922,6 +1987,10 @@ namespace confighttp {
     server.resource["^/api/covers/upload$"]["POST"] = uploadCover;
     server.resource["^/api/playnow/status$"]["GET"] = getPlayNowStatus;
     server.resource["^/api/playnow/service$"]["POST"] = setPlayNowService;
+#ifdef __linux__
+    server.resource["^/api/playnow/p2p$"]["POST"] = setPlayNowP2p;
+    server.resource["^/api/playnow/host-update$"]["POST"] = setPlayNowHostUpdate;
+#endif
     server.resource["^/images/playnowhost.ico$"]["GET"] = getFaviconImage;
     server.resource["^/images/playnowhost-45.png$"]["GET"] = getPlayNowLogoImage;
     server.resource["^/assets\\/.+$"]["GET"] = getNodeModules;

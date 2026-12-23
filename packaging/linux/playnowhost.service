@@ -1,0 +1,18 @@
+[Unit]
+Description=PlayNow Host (streams this computer to your devices)
+Documentation=https://github.com/kgy9948/PlayNowHost
+# six failures in five minutes: give up instead of trying forever
+StartLimitIntervalSec=300
+StartLimitBurst=6
+
+[Service]
+# give the desktop a moment, it may still be starting
+ExecStartPre=/usr/bin/env sleep 3
+ExecStart=/usr/bin/playnowhost
+# closed normally: stays closed. Crash: starts again
+Restart=on-failure
+RestartSec=3s
+TimeoutStopSec=15s
+
+[Install]
+WantedBy=graphical-session.target

@@ -18,6 +18,10 @@
 #include "main.h"
 #include "nvhttp.h"
 #include "playnow.h"
+#ifdef __linux__
+  #include "playnow_linux.h"
+  #include "playnow_p2p.h"
+#endif
 #include "process.h"
 #include "system_tray.h"
 #include "upnp.h"
@@ -138,6 +142,13 @@ void mainThreadLoop(const std::shared_ptr<safe::event_t<bool>> &shutdown_event) 
 
 int main(int argc, char *argv[]) {
   lifetime::argv = argv;
+
+#ifdef __linux__
+  playnow::linux_host::prepare(argc, argv);
+  if (auto code = playnow::linux_host::cli(argc, argv)) {
+    return *code;
+  }
+#endif
 
   task_pool_util::TaskPool::task_id_t force_shutdown = nullptr;
 
@@ -302,7 +313,7 @@ int main(int argc, char *argv[]) {
     BOOST_LOG(info) << "Interrupt handler called"sv;
 
     auto task = []() {
-      BOOST_LOG(fatal) << "10 seconds passed, yet Sunshine's still running: Forcing shutdown"sv;
+      BOOST_LOG(fatal) << "10 seconds passed, yet PlayNow Host is still running: Forcing shutdown"sv;
       logging::log_flush();
       lifetime::debug_trap();
     };
@@ -319,7 +330,7 @@ int main(int argc, char *argv[]) {
     BOOST_LOG(info) << "Terminate handler called"sv;
 
     auto task = []() {
-      BOOST_LOG(fatal) << "10 seconds passed, yet Sunshine's still running: Forcing shutdown"sv;
+      BOOST_LOG(fatal) << "10 seconds passed, yet PlayNow Host is still running: Forcing shutdown"sv;
       logging::log_flush();
       lifetime::debug_trap();
     };
@@ -438,6 +449,11 @@ int main(int argc, char *argv[]) {
   std::thread configThread {confighttp::start};
   std::thread rtspThread {rtsp_stream::start};
 
+#ifdef __linux__
+  playnow::refresh_status();  // capture method and encoder are known now
+  playnow::p2p::start();
+#endif
+
 #ifdef _WIN32
   // If we're using the default port and GameStream is enabled, warn the user
   if (config::sunshine.port == 47989 && is_gamestream_enabled()) {
@@ -469,6 +485,9 @@ int main(int argc, char *argv[]) {
   configThread.join();
   rtspThread.join();
 
+#ifdef __linux__
+  playnow::p2p::stop();
+#endif
   playnow::stop_echo();
   playnow::shutdown();
 

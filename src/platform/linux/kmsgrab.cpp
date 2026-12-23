@@ -60,7 +60,8 @@ namespace platf {
 
     class wrapper_fb {
     public:
-      wrapper_fb(drmModeFB *fb):
+      wrapper_fb(int card_fd, drmModeFB *fb):
+          card_fd {card_fd},
           fb {fb},
           fb_id {fb->fb_id},
           width {fb->width},
@@ -74,7 +75,8 @@ namespace platf {
         pitches[0] = fb->pitch;
       }
 
-      wrapper_fb(drmModeFB2 *fb2):
+      wrapper_fb(int card_fd, drmModeFB2 *fb2):
+          card_fd {card_fd},
           fb2 {fb2},
           fb_id {fb2->fb_id},
           width {fb2->width},
@@ -88,6 +90,15 @@ namespace platf {
       }
 
       ~wrapper_fb() {
+        // the handles belong to us: without this, capturing leaks one per picture
+        for (int x = 0; x < 4; ++x) {
+          if (handles[x] && std::find(handles, handles + x, handles[x]) == handles + x) {
+            drm_gem_close args {};
+            args.handle = handles[x];
+            drmIoctl(card_fd, DRM_IOCTL_GEM_CLOSE, &args);
+          }
+        }
+
         if (fb) {
           drmModeFreeFB(fb);
         } else if (fb2) {
@@ -95,6 +106,7 @@ namespace platf {
         }
       }
 
+      int card_fd;
       drmModeFB *fb = nullptr;
       drmModeFB2 *fb2 = nullptr;
       uint32_t fb_id;
@@ -356,12 +368,12 @@ namespace platf {
 
         auto fb2 = drmModeGetFB2(fd.el, plane->fb_id);
         if (fb2) {
-          return std::make_unique<wrapper_fb>(fb2);
+          return std::make_unique<wrapper_fb>(fd.el, fb2);
         }
 
         auto fb = drmModeGetFB(fd.el, plane->fb_id);
         if (fb) {
-          return std::make_unique<wrapper_fb>(fb);
+          return std::make_unique<wrapper_fb>(fd.el, fb);
         }
 
         return nullptr;
@@ -613,6 +625,10 @@ namespace platf {
             if (config::video.encoder != "nvenc") {
               continue;
             }
+          }
+          // a laptop whose screen is on the NVIDIA chip: VAAPI works on the other one
+          if (mem_type == mem_type_e::vaapi && card.is_nvidia()) {
+            continue;
           }
 
           auto end = std::end(card);
@@ -1611,6 +1627,9 @@ namespace platf {
           continue;
         }
       }
+      if (hwdevice_type == mem_type_e::vaapi && card.is_nvidia()) {
+        continue;
+      }
 
       auto crtc_to_monitor = kms::map_crtc_to_monitor(card.monitors(conn_type_count));
 
@@ -1632,11 +1651,9 @@ namespace platf {
         }
 
         if (!fb->handles[0]) {
-          BOOST_LOG(error) << "Couldn't get handle for DRM Framebuffer ["sv << plane->fb_id << "]: Probably not permitted"sv;
-          BOOST_LOG((window_system != window_system_e::X11 || config::video.capture == "kms") ? fatal : error)
-            << "You must run [sudo setcap cap_sys_admin+p $(readlink -f $(which sunshine))] for KMS display capture to work!\n"sv
-            << "If you installed from AppImage or Flatpak, please refer to the official documentation:\n"sv
-            << "https://docs.lizardbyte.dev/projects/sunshine/latest/md_docs_2getting__started.html#linux"sv;
+          BOOST_LOG(config::video.capture == "kms" ? error : debug) << "Couldn't get handle for DRM Framebuffer ["sv << plane->fb_id << "]: Probably not permitted"sv;
+          BOOST_LOG(config::video.capture == "kms" ? fatal : info)
+            << "Direct screen capture (KMS) needs a permission: run `playnowhost setup` and turn on direct capture."sv;
           break;
         }
 

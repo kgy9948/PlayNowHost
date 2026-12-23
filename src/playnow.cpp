@@ -47,6 +47,19 @@
 #else
   #include <unistd.h>
 #endif
+#ifdef __linux__
+  #include <netinet/in.h>
+  #include <sys/socket.h>
+  #include <sys/stat.h>
+
+  #include "playnow_linux.h"
+  #include "playnow_p2p.h"
+  #include "video.h"
+
+namespace platf {
+  std::vector<std::array<std::string, 2>> output_devices(std::string &default_name);  // platform/linux/audio.cpp
+}
+#endif
 
 using namespace std::literals;
 namespace fs = std::filesystem;
@@ -109,6 +122,13 @@ namespace playnow {
         j["compat"] = COMPAT;
         j["phone"] = phone;
         j["phone_update_requested"] = phone_update;
+#ifdef __linux__
+        j["capture"] = linux_host::checks()["capture"];
+        j["encoder"] = video::active_encoder();
+        j["p2p"] = p2p::state();
+        j["p2p"].erase("code");   // the file is for reading the state, not for passing the code on
+        j["p2p"].erase("link");
+#endif
         if (streaming) {
           j["app"] = session.value("app", "");
           j["client"] = session.value("client", nlohmann::json::object());
@@ -355,6 +375,13 @@ namespace playnow {
     fix_default_output_later(4);   // after the audio context restored (or failed to restore) the default
   }
 
+  void refresh_status() {
+    std::lock_guard lg {status_mutex};
+    if (!token.empty()) {   // not before init() and not after shutdown()
+      write_locked(state_name());
+    }
+  }
+
   void pairing(bool waiting) {
     std::lock_guard lg {status_mutex};
     pairing_waiting = waiting;
@@ -369,9 +396,17 @@ namespace playnow {
     std::lock_guard lg {status_mutex};
     token = crypto::rand_alphabet(32, "abcdefghijklmnopqrstuvwxyz0123456789");
     try {
-      auto dir = platf::appdata();
-      std::ofstream out(dir / "playnow-local.token", std::ios::binary | std::ios::trunc);
+      auto file = platf::appdata() / "playnow-local.token";
+#ifdef __linux__
+      std::error_code ec;
+      fs::remove(file, ec);
+      auto old = umask(077);   // only this user may read it
+#endif
+      std::ofstream out(file, std::ios::binary | std::ios::trunc);
       out << token;
+#ifdef __linux__
+      umask(old);
+#endif
     } catch (...) {
     }
     clients = 0;
@@ -385,6 +420,7 @@ namespace playnow {
     clients = 0;
     streaming = false;
     write_locked("stopped");
+    token.clear();
   }
   namespace {
     std::vector<fs::path> now_roots() {
@@ -609,6 +645,16 @@ namespace playnow {
       if (SUCCEEDED(co)) CoUninitialize();
       return out;
     }
+#elif defined(__linux__)
+    /** Outputs of PulseAudio / PipeWire: name, description, default flag. Our own silent outputs are left out. */
+    nlohmann::json list_outputs() {
+      nlohmann::json out = nlohmann::json::array();
+      std::string def;
+      for (auto &[id, name] : platf::output_devices(def)) {
+        out.push_back({{"id", id}, {"name", name}, {"default", id == def}});
+      }
+      return out;
+    }
 #else
     nlohmann::json list_outputs() { return nlohmann::json::array(); }
 #endif
@@ -645,6 +691,9 @@ namespace playnow {
     j["device"] = a_device;
     j["devices"] = list_outputs();
     bool virt = false;
+#ifdef __linux__
+    virt = !j["devices"].empty();   // a silent output can always be made while streaming (asking for it would make one now)
+#else
     try {
       if (auto c = platf::audio_control()) {
         auto info = c->sink_info();
@@ -652,6 +701,7 @@ namespace playnow {
       }
     } catch (...) {
     }
+#endif
     j["virtual"] = virt;
     j["streaming"] = rtsp_stream::session_count() > 0;
     return j;
@@ -690,7 +740,11 @@ namespace playnow {
   // (shutdown, crash, update), Windows keeps "Steam Streaming Speakers" as the default and the PC is silent.
   namespace {
     fs::path pc_default_file() { return platf::appdata() / "playnow-pc-default.txt"; }
+#ifdef __linux__
+    bool is_virtual_name(const std::string &n) { return n.rfind("sink-playnowhost-", 0) == 0; }
+#else
     bool is_virtual_name(const std::string &n) { return lower(n).find("steam streaming") != std::string::npos; }
+#endif
 
     /** Remember the real default output (when it is not the virtual speaker). Returns the current default's name. */
     std::string remember_default(bool &is_virtual, std::string &cur_id, nlohmann::json &outs) {
@@ -782,6 +836,8 @@ namespace playnow {
     std::thread echo_thread;
 #ifdef _WIN32
     SOCKET echo_sock = INVALID_SOCKET;
+#else
+    int echo_sock = -1;
 #endif
   }  // namespace
 
@@ -826,6 +882,40 @@ namespace playnow {
       }
     });
     BOOST_LOG(info) << "PlayNow: connection test on UDP "sv << net::map_port(ECHO_PORT_OFFSET);
+#else
+    if (echo_run.exchange(true)) return;
+    int fd = socket(AF_INET6, SOCK_DGRAM, IPPROTO_UDP);
+    int off = 0;
+    sockaddr_in6 addr {};
+    addr.sin6_family = AF_INET6;
+    addr.sin6_addr = in6addr_any;
+    addr.sin6_port = htons(net::map_port(ECHO_PORT_OFFSET));
+    timeval wait {0, 300000};
+    if (fd < 0 || setsockopt(fd, IPPROTO_IPV6, IPV6_V6ONLY, &off, sizeof(off)) != 0 || setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &wait, sizeof(wait)) != 0 ||
+        bind(fd, (sockaddr *) &addr, sizeof(addr)) != 0) {
+      BOOST_LOG(warning) << "PlayNow: connection test port busy: "sv << net::map_port(ECHO_PORT_OFFSET);
+      if (fd >= 0) close(fd);
+      echo_run = false;
+      return;
+    }
+    echo_sock = fd;
+    echo_thread = std::thread([fd] {
+      char buf[1500];
+      auto window = std::chrono::steady_clock::now();
+      int sent = 0;
+      while (echo_run) {
+        sockaddr_storage from {};
+        socklen_t fl = sizeof(from);
+        auto n = recvfrom(fd, buf, sizeof(buf), 0, (sockaddr *) &from, &fl);
+        // Only PlayNow test packets, answered with the same size (no amplification), at most 3000 a second
+        if (n < 8 || n > 1400 || std::memcmp(buf, "PNSPEED1", 8) != 0) continue;
+        auto now = std::chrono::steady_clock::now();
+        if (now - window > std::chrono::seconds(1)) { window = now; sent = 0; }
+        if (++sent > 3000) continue;
+        sendto(fd, buf, (size_t) n, 0, (sockaddr *) &from, fl);
+      }
+    });
+    BOOST_LOG(info) << "PlayNow: connection test on UDP "sv << net::map_port(ECHO_PORT_OFFSET);
 #endif
   }
 
@@ -835,6 +925,11 @@ namespace playnow {
     if (echo_sock != INVALID_SOCKET) closesocket(echo_sock);
     echo_sock = INVALID_SOCKET;
     if (echo_thread.joinable()) echo_thread.join();
+#else
+    if (!echo_run.exchange(false)) return;
+    if (echo_thread.joinable()) echo_thread.join();
+    if (echo_sock >= 0) close(echo_sock);
+    echo_sock = -1;
 #endif
   }
 }  // namespace playnow
@@ -842,6 +937,7 @@ namespace playnow {
 // ───────────────────────── versions · updating PlayNow Host ─────────────────────────
 #include <curl/curl.h>
 #include <regex>
+#include "entry_handler.h"
 #include "uuid.h"
 #ifdef _WIN32
   #include <windows.h>
@@ -875,6 +971,17 @@ namespace playnow {
           std::error_code ec;
           if (fs::exists(fs::path(buf) / "steam.exe", ec)) return fs::path(buf).string();
         }
+      }
+#elif defined(__linux__)
+      // the command that opens Steam here: its own package, or Flatpak
+      std::error_code ec;
+      std::stringstream path(std::string(getenv("PATH") ? getenv("PATH") : "") + ":/usr/bin:/usr/games:/usr/local/bin");
+      for (std::string dir; std::getline(path, dir, ':');) {
+        if (!dir.empty() && fs::exists(fs::path(dir) / "steam", ec)) return "steam";
+      }
+      const char *home = getenv("HOME");
+      for (auto &p : {fs::path("/var/lib/flatpak/app"), fs::path(home ? home : "/") / ".local/share/flatpak/app"}) {
+        if (fs::exists(p / "com.valvesoftware.Steam", ec)) return "flatpak run com.valvesoftware.Steam";
       }
 #endif
       return {};
@@ -925,6 +1032,18 @@ namespace playnow {
         return false;
       };
       auto exe = find_exe();
+#ifdef __linux__
+      // PlayNow for Windows (console home, Xbox mode) does not exist here: Desktop, and Steam when it is installed
+      if (!has("Desktop")) {
+        root["apps"].push_back({{"name", "Desktop"}, {"image-path", "desktop.png"}});
+        changed = true;
+      }
+      if (auto steam = steam_dir(); !steam.empty() && !has("Steam Big Picture")) {
+        root["apps"].push_back({{"name", "Steam Big Picture"}, {"detached", {"setsid " + steam + " steam://open/bigpicture"}},
+                                {"prep-cmd", {{{"do", ""}, {"undo", "setsid " + steam + " steam://close/bigpicture"}}}}, {"image-path", "steam.png"}});
+        changed = true;
+      }
+#else
       if (!has("PlayNow")) {
         root["apps"].push_back({{"name", "PlayNow"}, {"image-path", "playnow.png"}, {"auto-detach", true}, {"wait-all", true}});
         changed = true;
@@ -942,6 +1061,7 @@ namespace playnow {
         root["apps"].push_back({{"name", "Xbox"}, {"detached", {quote(exe) + " xboxmode"}}, {"image-path", "xbox.png"}, {"auto-detach", true}});
         changed = true;
       }
+#endif
       for (auto &a : root["apps"]) {
         // PlayNow's own covers (older versions used the desktop cover for these)
         auto nm = lower(a.value("name", ""));
@@ -975,6 +1095,14 @@ namespace playnow {
     auto steam = steam_dir();
     auto xbox = xbox_missing();
     auto pn = find_exe();
+#ifdef __linux__
+    return nlohmann::json::array({
+      {{"id", "playnow"}, {"app", "PlayNow"}, {"available", false}, {"reason", "Windows only"}},
+      {{"id", "steam"}, {"app", "Steam Big Picture"}, {"available", !steam.empty()}, {"reason", steam.empty() ? "Steam is not installed" : ""}},
+      {{"id", "xbox"}, {"app", "Xbox"}, {"available", false}, {"reason", xbox}},
+      {{"id", "desktop"}, {"app", "Desktop"}, {"available", true}, {"reason", ""}},
+    });
+#endif
     return nlohmann::json::array({
       {{"id", "playnow"}, {"app", "PlayNow"}, {"available", true}, {"reason", !has_home(pn) ? "PlayNow for Windows is not installed: opens the desktop" : ""}},
       {{"id", "steam"}, {"app", "Steam Big Picture"}, {"available", !steam.empty()}, {"reason", steam.empty() ? "Steam is not installed" : ""}},
@@ -1036,6 +1164,8 @@ namespace playnow {
       curl_easy_setopt(c, CURLOPT_SSLVERSION, CURL_SSLVERSION_TLSv1_2);
 #ifdef _WIN32
       curl_easy_setopt(c, CURLOPT_SSL_OPTIONS, CURLSSLOPT_NATIVE_CA);
+#elif defined(__linux__)
+      if (auto ca = linux_host::ca_bundle(); !ca.empty()) curl_easy_setopt(c, CURLOPT_CAINFO, ca.c_str());
 #endif
       curl_easy_setopt(c, CURLOPT_CONNECTTIMEOUT, 15L);
       curl_easy_setopt(c, CURLOPT_LOW_SPEED_LIMIT, 1024L);
@@ -1061,6 +1191,47 @@ namespace playnow {
       return true;
     }
 
+#ifdef __linux__
+    /** The kind of file this copy was installed from: a release has one of each. */
+    std::string wanted_ending() {
+      auto p = linux_host::package();
+      auto kind = p["kind"].get<std::string>();
+      return "-linux-" + p["arch"].get<std::string>() + (kind == "appimage" ? ".AppImage" : kind == "folder" ? ".tar.gz" : "." + kind);
+    }
+
+    /** "PlayNowHost-0.1.9-linux-x64.deb" → "0.1.9" ("" for any other name) */
+    std::string version_of(const std::string &n) {
+      static const std::regex re(R"(^PlayNowHost-(\d+\.\d+\.\d+)(-preview)?-linux-(x64|arm64)\.(AppImage|deb|rpm|tar\.gz)$)");
+      std::smatch mt;
+      auto end = wanted_ending();
+      if (!std::regex_match(n, mt, re) || n.size() < end.size() || n.compare(n.size() - end.size(), end.size(), end) != 0) return {};
+      return mt[1];
+    }
+
+    /** The release's own list of its Linux files (a github.com download, no limit per hour). */
+    bool check_manifest(std::string &err) {
+      std::string body;
+      if (!get("https://github.com/kgy9948/PlayNowHost/releases/latest/download/playnow-host-linux-latest.json", &body, nullptr, err)) return false;
+      try {
+        for (auto &f : nlohmann::json::parse(body).at("files")) {
+          std::string n = f.value("name", ""), u = f.value("url", ""), d = f.value("sha256", "");
+          auto v = version_of(n);
+          if (v.empty() || u.rfind(DL_PREFIX, 0) != 0 || u.size() < n.size() || u.compare(u.size() - n.size(), n.size(), n) != 0 || d.size() != 64) continue;
+          std::lock_guard lg {m};
+          latest = v;
+          url = u;
+          name = n;
+          size = f.value("size", 0LL);
+          digest = d;
+          return true;
+        }
+        err = "no file for this computer in the newest release";
+      } catch (const std::exception &e) {
+        err = e.what();
+      }
+      return false;
+    }
+#else
     /** Newest official release asset: PlayNowHost-x.y.z[-preview]-win64.zip with a sha256 digest. */
     /** Fallback without the GitHub API (60 calls an hour per address): the release's own playnow-host-latest.json */
     bool check_manifest(std::string &err) {
@@ -1088,6 +1259,8 @@ namespace playnow {
       }
     }
 
+#endif
+
     bool check_api(std::string &err);
 
     bool check(std::string &err) {
@@ -1112,11 +1285,17 @@ namespace playnow {
             std::smatch mt;
             std::string n = a.value("name", "");
             std::string u = a.value("browser_download_url", "");
+#ifdef __linux__
+            auto ver = version_of(n);
+            if (ver.empty() || u.rfind(DL_PREFIX, 0) != 0) continue;
+#else
             if (!std::regex_match(n, mt, re) || u.rfind(DL_PREFIX, 0) != 0) continue;
+            std::string ver = mt[1];
+#endif
             auto d = a.contains("digest") && a["digest"].is_string() ? a["digest"].get<std::string>() : "";
             if (d.rfind("sha256:", 0) != 0) continue;
-            if (best.empty() || parse_ver(mt[1]) > parse_ver(best)) {
-              best = mt[1];
+            if (best.empty() || parse_ver(ver) > parse_ver(best)) {
+              best = ver;
               pick = a;
             }
           }
@@ -1138,6 +1317,9 @@ namespace playnow {
       }
     }
 
+#ifndef _WIN32
+    fs::path install_dir() { return platf::appdata(); }
+#else
     fs::path install_dir() { return fs::path(platf::appdata()).parent_path(); }
 
     int run(const std::string &cmd) {
@@ -1145,6 +1327,167 @@ namespace playnow {
       return std::system(("\"" + cmd + "\"").c_str());   // cmd /c needs the whole line quoted once more
     }
 
+#endif
+
+#ifdef __linux__
+    std::string sha256_of(const fs::path &file, long long &bytes) {
+      std::ifstream in(file, std::ios::binary);
+      std::string data {std::istreambuf_iterator<char>(in), {}};
+      bytes = (long long) data.size();
+      std::string hex;
+      for (auto b : crypto::hash(data)) {
+        char x[3];
+        std::snprintf(x, sizeof(x), "%02x", b);
+        hex += x;
+      }
+      return hex;
+    }
+
+    /**
+     * Download the newest file of this kind, check it and put it in place.
+     * AppImage: the file itself is replaced. deb / rpm: the package manager installs it. Folder: the folder is replaced.
+     */
+    bool install_now(std::string &err) {
+      std::string u, n, d;
+      long long sz;
+      {
+        std::lock_guard lg {m};
+        u = url; n = name; d = digest; sz = size;
+      }
+      auto kind = linux_host::package()["kind"].get<std::string>();
+      fs::path target = linux_host::self_path(), dir;
+      if (kind == "folder") target = target.parent_path().parent_path();
+      std::error_code ec;
+      if (kind == "appimage" || kind == "folder") {
+        dir = target.parent_path();   // the same disk, so the last step is a rename
+      } else {
+        dir = "/var/cache/playnowhost";   // only the administrator can write here
+        fs::create_directories(dir, ec);
+      }
+      auto file = dir / ("." + n + ".download");
+      if (kind == "deb" || kind == "rpm") file = dir / n;
+      set("downloading", n);
+      progress = 0;
+      fs::remove(file, ec);
+      FILE *fp = std::fopen(file.c_str(), "wbx");
+      if (!fp) {
+        err = "cannot write to " + dir.string();
+        return false;
+      }
+      bool ok = get(u, nullptr, fp, err);
+      std::fclose(fp);
+      long long got = 0;
+      if (ok && (sha256_of(file, got) != d || got != sz)) {
+        err = "the download does not match the release (size or sha256)";
+        ok = false;
+      }
+      std::string out;
+      if (ok) {
+        set("installing", n);
+        if (kind == "appimage") {
+          fs::permissions(file, fs::status(target, ec).permissions() | fs::perms::owner_exec, ec);
+          fs::rename(file, target, ec);   // the running copy keeps its old file until it ends
+          ok = !ec;
+          if (!ok) err = ec.message();
+        } else if (kind == "folder") {
+          auto nw = target;
+          nw += ".new";
+          auto old = target;
+          old += ".old";
+          fs::remove_all(nw, ec);
+          fs::remove_all(old, ec);
+          fs::create_directories(nw, ec);
+          bool kms = linux_host::checks()["kms"].get<bool>() && geteuid() == 0;
+          ok = linux_host::capture({"tar", "-xzf", file.string(), "-C", nw.string(), "--strip-components=1", "--no-same-owner"}, out, 120000) == 0 && fs::exists(nw / "bin/playnowhost", ec);
+          if (ok) {
+            fs::rename(target, old, ec);
+            if (!ec) fs::rename(nw, target, ec);
+            ok = !ec;
+            if (!ok) {
+              err = ec.message();
+              std::error_code e2;
+              if (!fs::exists(target, e2)) fs::rename(old, target, e2);
+            } else {
+              fs::remove_all(old, ec);
+              if (kms) linux_host::capture({"setcap", "cap_sys_admin+p", (target / "bin/playnowhost").string()}, out, 10000);
+            }
+          } else {
+            err = out.empty() ? "the package could not be unpacked" : out;
+          }
+          fs::remove_all(nw, ec);
+        } else {
+          std::vector<std::vector<std::string>> ways;
+          if (kind == "deb") {
+            ways = {{"apt-get", "install", "-y", file.string()}, {"dpkg", "-i", file.string()}};
+          } else {
+            ways = {{"dnf", "install", "-y", "--nogpgcheck", file.string()}, {"zypper", "--non-interactive", "install", "--allow-unsigned-rpm", file.string()}, {"rpm", "-U", file.string()}};
+          }
+          ok = false;
+          for (auto &w : ways) {
+            out.clear();
+            int r = linux_host::capture(w, out, 300000);
+            if (r == -1) continue;   // not on this distribution
+            ok = r == 0;
+            break;
+          }
+          if (!ok) err = out.size() > 600 ? out.substr(out.size() - 600) : out.empty() ? "no package manager found" : out;
+        }
+      }
+      fs::remove(file, ec);
+      return ok;
+    }
+
+    void install(bool force) {
+      std::string err;
+      set("checking", "");
+      if (!check(err)) {
+        set("failed", err);
+        return;
+      }
+      std::string ver;
+      {
+        std::lock_guard lg {m};
+        ver = latest;
+      }
+      if (parse_ver(ver) <= parse_ver(PROJECT_VERSION) && !force) {
+        set("idle", "up to date");
+        return;
+      }
+      {
+        std::lock_guard lg {status_mutex};
+        if (streaming) {
+          set("failed", "streaming: try again after the stream");
+          return;
+        }
+      }
+      auto exe = linux_host::self_path();
+      auto place = fs::path(exe).parent_path();
+      auto kind = linux_host::package()["kind"].get<std::string>();
+      if (kind == "folder") place = place.parent_path().parent_path();
+      bool ok;
+      if ((kind == "appimage" || kind == "folder") && access(place.c_str(), W_OK) == 0) {
+        ok = install_now(err);
+      } else {
+        // the system's own dialog asks for the administrator's password on this computer's screen
+        std::string out;
+        set("installing", "waiting for the administrator password on the host's screen");
+        int r = linux_host::capture({"pkexec", exe, "update", "--yes", "--json"}, out, 600000);
+        ok = r == 0;
+        if (!ok) err = r == 126 || r == 127 || r == -1 ? "needs the administrator: run `sudo playnowhost update` on the host" : "the update did not finish: run `sudo playnowhost update` on the host";
+      }
+      if (!ok) {
+        set("failed", err);
+        return;
+      }
+      set("installing", "restarting PlayNow Host " + ver);
+      std::this_thread::sleep_for(1s);   // let the answer reach whoever asked
+      if (linux_host::service_state()["running"].get<bool>()) {
+        lifetime::exit_sunshine(75, true);   // the service starts the new version (Restart=on-failure)
+      } else {
+        platf::restart();
+      }
+    }
+#elif defined(_WIN32)
     void install(bool force) {
       std::string err;
       set("checking", "");
@@ -1225,7 +1568,15 @@ namespace playnow {
       }
       set("installing", "restarting PlayNow Host " + ver);
     }
+#else
+    void install(bool) { set("failed", "not supported on this system"); }
+#endif
   }  // namespace upd
+
+#ifdef __linux__
+  bool update_check(std::string &err) { return upd::check(err); }
+  bool update_install(std::string &err) { return upd::install_now(err); }
+#endif
 
   nlohmann::json update_state() {
     nlohmann::json j;

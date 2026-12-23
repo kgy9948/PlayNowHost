@@ -1,0 +1,22 @@
+#!/bin/sh
+# Start of the PlayNow Host AppImage.
+here=$(dirname "$(readlink -f "$0")")
+export APPDIR="${APPDIR:-$here}"
+
+# usr/lib/fallback has one folder per library. Only the ones this computer does not have are used: the graphics, video
+# and sound libraries of the distribution fit its drivers better than ours.
+if [ -d "$here/usr/lib/fallback" ]; then
+  known=$( { /sbin/ldconfig -p || ldconfig -p || /usr/sbin/ldconfig -p; } 2>/dev/null | grep -E 'x86-64|AArch64')
+  add=
+  for dir in "$here"/usr/lib/fallback/*; do
+    case "$known" in
+      *"$(basename "$dir") ("*) ;;
+      *) add="$add${add:+:}$dir" ;;
+    esac
+  done
+  if [ -n "$add" ]; then
+    export PLAYNOWHOST_LD_PATH="${LD_LIBRARY_PATH:-}"   # given back to the apps the host starts
+    export LD_LIBRARY_PATH="${LD_LIBRARY_PATH:+$LD_LIBRARY_PATH:}$add"
+  fi
+fi
+exec "$here/usr/bin/playnowhost" "$@"

@@ -364,4 +364,7 @@ namespace video {
    * @warning This is only safe to call when there is no client actively streaming.
    */
   int probe_encoders();
+
+  /** PlayNow: name of the encoder in use ("software", "vaapi", "nvenc", ...), "" before the first probe. */
+  std::string active_encoder();
 }  // namespace video

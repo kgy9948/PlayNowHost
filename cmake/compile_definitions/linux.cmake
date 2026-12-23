@@ -2,74 +2,18 @@
 
 add_compile_definitions(SUNSHINE_PLATFORM="linux")
 
-# AppImage
-if(${SUNSHINE_BUILD_APPIMAGE})
-    # use relative assets path for AppImage
-    string(REPLACE "${CMAKE_INSTALL_PREFIX}" ".${CMAKE_INSTALL_PREFIX}" SUNSHINE_ASSETS_DIR_DEF ${SUNSHINE_ASSETS_DIR})
-endif()
+# PlayNow Host finds its files next to itself: <prefix>/bin/playnowhost + <prefix>/share/playnowhost.
+# The program changes to <prefix> when it starts, so the same build works from a package (/usr), from /opt/playnowhost,
+# from the tar.gz and from inside an AppImage.
+set(SUNSHINE_ASSETS_DIR_DEF "share/playnowhost")
 
-# cuda
-set(CUDA_FOUND OFF)
+# NVENC. Upstream needs the CUDA toolkit (nvcc) and links NVIDIA's CUDA runtime. PlayNow Host converts the picture with
+# OpenGL and hands it to the encoder through the driver's own libcuda, loaded at run time (MIT licensed loader headers).
 if(${SUNSHINE_ENABLE_CUDA})
-    include(CheckLanguage)
-    check_language(CUDA)
-
-    if(CMAKE_CUDA_COMPILER)
-        set(CUDA_FOUND ON)
-        enable_language(CUDA)
-
-        message(STATUS "CUDA Compiler Version: ${CMAKE_CUDA_COMPILER_VERSION}")
-        set(CMAKE_CUDA_ARCHITECTURES "")
-
-        # https://docs.nvidia.com/cuda/archive/12.0.0/cuda-compiler-driver-nvcc/index.html
-        if(CMAKE_CUDA_COMPILER_VERSION VERSION_GREATER_EQUAL 12.0)
-            list(APPEND CMAKE_CUDA_ARCHITECTURES 75 80 86 87 89 90)
-        else()
-            message(FATAL_ERROR
-                    "Sunshine requires a minimum CUDA Compiler version of 12.0.
-                    Found version: ${CMAKE_CUDA_COMPILER_VERSION}"
-            )
-        endif()
-
-        # https://docs.nvidia.com/cuda/archive/12.8.0/cuda-compiler-driver-nvcc/index.html
-        if(CMAKE_CUDA_COMPILER_VERSION VERSION_GREATER_EQUAL 12.8)
-            list(APPEND CMAKE_CUDA_ARCHITECTURES 100 101 120)
-        endif()
-
-        # https://docs.nvidia.com/cuda/archive/12.9.0/cuda-compiler-driver-nvcc/index.html
-        if(CMAKE_CUDA_COMPILER_VERSION VERSION_GREATER_EQUAL 12.9)
-            list(APPEND CMAKE_CUDA_ARCHITECTURES 103 121)
-        endif()
-
-        # https://docs.nvidia.com/cuda/archive/13.0.0/cuda-compiler-driver-nvcc/index.html
-        if(CMAKE_CUDA_COMPILER_VERSION VERSION_GREATER_EQUAL 13.0)
-            list(REMOVE_ITEM CMAKE_CUDA_ARCHITECTURES 101)
-            list(APPEND CMAKE_CUDA_ARCHITECTURES 110)
-        else()
-            list(APPEND CMAKE_CUDA_ARCHITECTURES 50 52 53 60 61 62 70 72)
-        endif()
-
-        # sort the architectures
-        list(SORT CMAKE_CUDA_ARCHITECTURES COMPARE NATURAL)
-
-        # message(STATUS "CUDA NVCC Flags: ${CUDA_NVCC_FLAGS}")
-        message(STATUS "CUDA Architectures: ${CMAKE_CUDA_ARCHITECTURES}")
-    elseif(${CUDA_FAIL_ON_MISSING})
-        message(FATAL_ERROR
-                "CUDA not found.
-                If this is intentional, set '-DSUNSHINE_ENABLE_CUDA=OFF' or '-DCUDA_FAIL_ON_MISSING=OFF'"
-        )
-    endif()
-endif()
-if(CUDA_FOUND)
-    include_directories(SYSTEM "${CMAKE_SOURCE_DIR}/third-party/nvfbc")
+    add_compile_definitions(SUNSHINE_BUILD_CUDA)
     list(APPEND PLATFORM_TARGET_FILES
             "${CMAKE_SOURCE_DIR}/src/platform/linux/cuda.h"
-            "${CMAKE_SOURCE_DIR}/src/platform/linux/cuda.cu"
-            "${CMAKE_SOURCE_DIR}/src/platform/linux/cuda.cpp"
-            "${CMAKE_SOURCE_DIR}/third-party/nvfbc/NvFBC.h")
-
-    add_compile_definitions(SUNSHINE_BUILD_CUDA)
+            "${CMAKE_SOURCE_DIR}/src/platform/linux/cuda_gl.cpp")
 endif()
 
 # libdrm is required for both DRM (KMS) and Wayland
@@ -164,12 +108,23 @@ if(X11_FOUND)
             "${CMAKE_SOURCE_DIR}/src/platform/linux/x11grab.cpp")
 endif()
 
-if(NOT ${CUDA_FOUND}
-        AND NOT ${WAYLAND_FOUND}
+# desktop portal + PipeWire (GNOME, KDE and others on Wayland). libpipewire is loaded at run time.
+if(${SUNSHINE_ENABLE_PORTAL})
+    pkg_check_modules(GIO REQUIRED gio-2.0 gio-unix-2.0)
+    pkg_check_modules(PIPEWIRE REQUIRED libpipewire-0.3)
+    add_compile_definitions(SUNSHINE_BUILD_PORTAL)
+    include_directories(SYSTEM ${GIO_INCLUDE_DIRS} ${PIPEWIRE_INCLUDE_DIRS})
+    list(APPEND PLATFORM_LIBRARIES ${GIO_LIBRARIES})
+    list(APPEND PLATFORM_TARGET_FILES
+            "${CMAKE_SOURCE_DIR}/src/platform/linux/pipewire_dl.h"
+            "${CMAKE_SOURCE_DIR}/src/platform/linux/portalgrab.cpp")
+endif()
+
+if(NOT ${WAYLAND_FOUND}
         AND NOT ${X11_FOUND}
-        AND NOT (${LIBDRM_FOUND} AND ${LIBCAP_FOUND})
-        AND NOT ${LIBVA_FOUND})
-    message(FATAL_ERROR "Couldn't find either cuda, wayland, x11, (libdrm and libcap), or libva")
+        AND NOT ${SUNSHINE_ENABLE_PORTAL}
+        AND NOT (${LIBDRM_FOUND} AND ${LIBCAP_FOUND}))
+    message(FATAL_ERROR "Couldn't find any screen capture method: wayland, x11, portal, or (libdrm and libcap)")
 endif()
 
 # tray icon
@@ -200,7 +155,7 @@ if(${SUNSHINE_ENABLE_TRAY})
     if(${SUNSHINE_BUILD_FLATPAK})
         set(SUNSHINE_TRAY_PREFIX "${PROJECT_FQDN}")
     else()
-        set(SUNSHINE_TRAY_PREFIX "apollo")
+        set(SUNSHINE_TRAY_PREFIX "playnowhost")
     endif()
     list(APPEND SUNSHINE_DEFINITIONS SUNSHINE_TRAY_PREFIX="${SUNSHINE_TRAY_PREFIX}")
 else()
@@ -233,6 +188,10 @@ if (${SUNSHINE_BUILD_FLATPAK})
 endif ()
 
 list(APPEND PLATFORM_TARGET_FILES
+        "${CMAKE_SOURCE_DIR}/src/playnow_linux.cpp"
+        "${CMAKE_SOURCE_DIR}/src/playnow_linux.h"
+        "${CMAKE_SOURCE_DIR}/src/playnow_p2p.cpp"
+        "${CMAKE_SOURCE_DIR}/src/playnow_p2p.h"
         "${CMAKE_SOURCE_DIR}/src/platform/linux/publish.cpp"
         "${CMAKE_SOURCE_DIR}/src/platform/linux/graphics.h"
         "${CMAKE_SOURCE_DIR}/src/platform/linux/graphics.cpp"

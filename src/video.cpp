@@ -1060,6 +1060,11 @@ namespace video {
   };
 
   static encoder_t *chosen_encoder;
+
+  std::string active_encoder() {
+    auto e = chosen_encoder;
+    return e ? std::string {e->name} : std::string {};
+  }
   int active_hevc_mode;
   int active_av1_mode;
   bool last_encoder_probe_supported_ref_frames_invalidation = false;

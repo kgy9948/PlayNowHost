@@ -1,0 +1,10 @@
+# PlayNow Host: the person signed in at this computer may create virtual input devices
+# (mouse, keyboard, touch and gamepads of the device that is connected)
+KERNEL=="uinput", SUBSYSTEM=="misc", OPTIONS+="static_node=uinput", GROUP="input", MODE="0660", TAG+="uaccess"
+KERNEL=="uhid", GROUP="input", MODE="0660", TAG+="uaccess"
+
+# the gamepads PlayNow Host creates
+KERNEL=="hidraw*", ATTRS{name}=="PlayNow PS5 (virtual) pad", GROUP="input", MODE="0660", TAG+="uaccess"
+SUBSYSTEMS=="input", ATTRS{name}=="PlayNow X-Box One (virtual) pad", GROUP="input", MODE="0660", TAG+="uaccess"
+SUBSYSTEMS=="input", ATTRS{name}=="PlayNow gamepad (virtual) motion sensors", GROUP="input", MODE="0660", TAG+="uaccess"
+SUBSYSTEMS=="input", ATTRS{name}=="PlayNow Nintendo (virtual) pad", GROUP="input", MODE="0660", TAG+="uaccess"

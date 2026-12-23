@@ -24,6 +24,9 @@
 #include "crypto.h"
 #include "file_handler.h"
 #include "httpcommon.h"
+#ifdef __linux__
+  #include "playnow_linux.h"
+#endif
 #include "logging.h"
 #include "network.h"
 #include "nvhttp.h"
@@ -208,6 +211,10 @@ namespace http {
     curl_easy_setopt(curl, CURLOPT_SSLVERSION, CURL_SSLVERSION_TLSv1_2);
 #ifdef _WIN32
     curl_easy_setopt(curl, CURLOPT_SSL_OPTIONS, CURLSSLOPT_NATIVE_CA);
+#elif defined(__linux__)
+    if (auto ca = playnow::linux_host::ca_bundle(); !ca.empty()) {
+      curl_easy_setopt(curl, CURLOPT_CAINFO, ca.c_str());
+    }
 #endif
     CURLcode result = curl_easy_perform(curl);
     if (result != CURLE_OK) {

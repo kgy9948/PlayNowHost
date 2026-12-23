@@ -36,6 +36,7 @@
 // local includes
 #include "graphics.h"
 #include "misc.h"
+#include "src/playnow_linux.h"
 #include "src/config.h"
 #include "src/entry_handler.h"
 #include "src/logging.h"
@@ -121,10 +122,8 @@ namespace platf {
     // Ensure migration is only attempted once
     std::call_once(migration_flag, []() {
       bool found = false;
-      bool migrate_config = true;
       const char *dir;
       const char *homedir;
-      const char *migrate_envvar;
 
       // Get the home directory
       if ((homedir = getenv("HOME")) == nullptr || strlen(homedir) == 0) {
@@ -135,57 +134,17 @@ namespace platf {
       // May be set if running under a systemd service with the ConfigurationDirectory= option set.
       if ((dir = getenv("CONFIGURATION_DIRECTORY")) != nullptr && strlen(dir) > 0) {
         found = true;
-        config_path = fs::path(dir) / "sunshine"sv;
+        config_path = fs::path(dir) / "playnowhost"sv;
       }
       // Otherwise, follow the XDG base directory specification:
       // https://specifications.freedesktop.org/basedir-spec/basedir-spec-latest.html
       if (!found && (dir = getenv("XDG_CONFIG_HOME")) != nullptr && strlen(dir) > 0) {
         found = true;
-        config_path = fs::path(dir) / "sunshine"sv;
+        config_path = fs::path(dir) / "playnowhost"sv;
       }
       // As a last resort, use the home directory
       if (!found) {
-        migrate_config = false;
-        config_path = fs::path(homedir) / ".config/sunshine"sv;
-      }
-
-      // migrate from the old config location if necessary
-      migrate_envvar = getenv("SUNSHINE_MIGRATE_CONFIG");
-      if (migrate_config && found && migrate_envvar && strcmp(migrate_envvar, "1") == 0) {
-        std::error_code ec;
-        fs::path old_config_path = fs::path(homedir) / ".config/sunshine"sv;
-        if (old_config_path != config_path && fs::exists(old_config_path, ec)) {
-          if (!fs::exists(config_path, ec)) {
-            std::cout << "Migrating config from "sv << old_config_path << " to "sv << config_path << std::endl;
-            if (!ec) {
-              // Create the new directory tree if it doesn't already exist
-              fs::create_directories(config_path, ec);
-            }
-            if (!ec) {
-              // Copy the old directory into the new location
-              // NB: We use a copy instead of a move so that cross-volume migrations work
-              fs::copy(old_config_path, config_path, fs::copy_options::recursive | fs::copy_options::copy_symlinks, ec);
-            }
-            if (!ec) {
-              // If the copy was successful, delete the original directory
-              fs::remove_all(old_config_path, ec);
-              if (ec) {
-                std::cerr << "Failed to clean up old config directory: " << ec.message() << std::endl;
-
-                // This is not fatal. Next time we start, we'll warn the user to delete the old one.
-                ec.clear();
-              }
-            }
-            if (ec) {
-              std::cerr << "Migration failed: " << ec.message() << std::endl;
-              config_path = old_config_path;
-            }
-          } else {
-            // We cannot use Boost logging because it hasn't been initialized yet!
-            std::cerr << "Config exists in both "sv << old_config_path << " and "sv << config_path << ". Using "sv << config_path << " for config" << std::endl;
-            std::cerr << "It is recommended to remove "sv << old_config_path << std::endl;
-          }
-        }
+        config_path = fs::path(homedir) / ".config/playnowhost"sv;
       }
     });
 
@@ -385,6 +344,8 @@ std::string get_local_ip_for_gateway() {
     for (int fd = STDERR_FILENO + 1; fd < openmax; fd++) {
       close(fd);
     }
+
+    playnow::linux_host::before_restart();
 
     // Re-exec ourselves with the same arguments
     if (execv(executable, lifetime::get_argv()) < 0) {
@@ -858,15 +819,12 @@ std::string get_local_ip_for_gateway() {
       return boost::asio::ip::host_name();
     } catch (boost::system::system_error &err) {
       BOOST_LOG(error) << "Failed to get hostname: "sv << err.what();
-      return "Sunshine"s;
+      return "PlayNow Host"s;
     }
   }
 
   namespace source {
     enum source_e : std::size_t {
-#ifdef SUNSHINE_BUILD_CUDA
-      NVFBC,  ///< NvFBC
-#endif
 #ifdef SUNSHINE_BUILD_WAYLAND
       WAYLAND,  ///< Wayland
 #endif
@@ -876,20 +834,14 @@ std::string get_local_ip_for_gateway() {
 #ifdef SUNSHINE_BUILD_X11
       X11,  ///< X11
 #endif
+#ifdef SUNSHINE_BUILD_PORTAL
+      PORTAL,  ///< desktop portal + PipeWire
+#endif
       MAX_FLAGS  ///< The maximum number of flags
     };
   }  // namespace source
 
   static std::bitset<source::MAX_FLAGS> sources;
-
-#ifdef SUNSHINE_BUILD_CUDA
-  std::vector<std::string> nvfbc_display_names();
-  std::shared_ptr<display_t> nvfbc_display(mem_type_e hwdevice_type, const std::string &display_name, const video::config_t &config);
-
-  bool verify_nvfbc() {
-    return !nvfbc_display_names().empty();
-  }
-#endif
 
 #ifdef SUNSHINE_BUILD_WAYLAND
   std::vector<std::string> wl_display_names();
@@ -918,13 +870,37 @@ std::string get_local_ip_for_gateway() {
   }
 #endif
 
-  std::vector<std::string> display_names(mem_type_e hwdevice_type) {
-#ifdef SUNSHINE_BUILD_CUDA
-    // display using NvFBC only supports mem_type_e::cuda
-    if (sources[source::NVFBC] && hwdevice_type == mem_type_e::cuda) {
-      return nvfbc_display_names();
+#ifdef SUNSHINE_BUILD_PORTAL
+  bool portal_available();
+  std::vector<std::string> portal_display_names();
+  std::shared_ptr<display_t> portal_display(mem_type_e hwdevice_type, const std::string &display_name, const video::config_t &config);
+#endif
+
+  std::string active_capture() {
+#ifdef SUNSHINE_BUILD_WAYLAND
+    if (sources[source::WAYLAND]) {
+      return "wlr";
     }
 #endif
+#ifdef SUNSHINE_BUILD_DRM
+    if (sources[source::KMS]) {
+      return "kms";
+    }
+#endif
+#ifdef SUNSHINE_BUILD_X11
+    if (sources[source::X11]) {
+      return "x11";
+    }
+#endif
+#ifdef SUNSHINE_BUILD_PORTAL
+    if (sources[source::PORTAL]) {
+      return "portal";
+    }
+#endif
+    return "";
+  }
+
+  std::vector<std::string> display_names(mem_type_e hwdevice_type) {
 #ifdef SUNSHINE_BUILD_WAYLAND
     if (sources[source::WAYLAND]) {
       return wl_display_names();
@@ -940,6 +916,11 @@ std::string get_local_ip_for_gateway() {
       return x11_display_names();
     }
 #endif
+#ifdef SUNSHINE_BUILD_PORTAL
+    if (sources[source::PORTAL]) {
+      return portal_display_names();
+    }
+#endif
     return {};
   }
 
@@ -953,12 +934,6 @@ std::string get_local_ip_for_gateway() {
   }
 
   std::shared_ptr<display_t> display(mem_type_e hwdevice_type, const std::string &display_name, const video::config_t &config) {
-#ifdef SUNSHINE_BUILD_CUDA
-    if (sources[source::NVFBC] && hwdevice_type == mem_type_e::cuda) {
-      BOOST_LOG(info) << "Screencasting with NvFBC"sv;
-      return nvfbc_display(hwdevice_type, display_name, config);
-    }
-#endif
 #ifdef SUNSHINE_BUILD_WAYLAND
     if (sources[source::WAYLAND]) {
       BOOST_LOG(info) << "Screencasting with Wayland's protocol"sv;
@@ -975,6 +950,12 @@ std::string get_local_ip_for_gateway() {
     if (sources[source::X11]) {
       BOOST_LOG(info) << "Screencasting with X11"sv;
       return x11_display(hwdevice_type, display_name, config);
+    }
+#endif
+#ifdef SUNSHINE_BUILD_PORTAL
+    if (sources[source::PORTAL]) {
+      BOOST_LOG(info) << "Screencasting with the desktop portal"sv;
+      return portal_display(hwdevice_type, display_name, config);
     }
 #endif
 
@@ -995,7 +976,7 @@ std::string get_local_ip_for_gateway() {
       window_system = window_system_e::WAYLAND;
     }
 #endif
-#if defined(SUNSHINE_BUILD_X11) || defined(SUNSHINE_BUILD_CUDA)
+#if defined(SUNSHINE_BUILD_X11)
     if (std::getenv("DISPLAY") && window_system != window_system_e::WAYLAND) {
       if (std::getenv("WAYLAND_DISPLAY")) {
         BOOST_LOG(warning) << "Wayland detected, yet sunshine will use X11 for screencasting, screencasting will only work on XWayland applications"sv;
@@ -1005,13 +986,6 @@ std::string get_local_ip_for_gateway() {
     }
 #endif
 
-#ifdef SUNSHINE_BUILD_CUDA
-    if ((config::video.capture.empty() && sources.none()) || config::video.capture == "nvfbc") {
-      if (verify_nvfbc()) {
-        sources[source::NVFBC] = true;
-      }
-    }
-#endif
 #ifdef SUNSHINE_BUILD_WAYLAND
     if ((config::video.capture.empty() && sources.none()) || config::video.capture == "wlr") {
       if (verify_wl()) {
@@ -1027,12 +1001,17 @@ std::string get_local_ip_for_gateway() {
     }
 #endif
 #ifdef SUNSHINE_BUILD_X11
-    // We enumerate this capture backend regardless of other suitable sources,
-    // since it may be needed as a NvFBC fallback for software encoding on X11.
-    if (config::video.capture.empty() || config::video.capture == "x11") {
+    if ((config::video.capture.empty() && sources.none()) || config::video.capture == "x11") {
       if (verify_x11()) {
         sources[source::X11] = true;
       }
+    }
+#endif
+
+#ifdef SUNSHINE_BUILD_PORTAL
+    // GNOME, KDE and others on Wayland without the KMS permission: the desktop asks once which screen to share
+    if (((config::video.capture.empty() && sources.none() && window_system == window_system_e::WAYLAND) || config::video.capture == "portal") && portal_available()) {
+      sources[source::PORTAL] = true;
     }
 #endif
 

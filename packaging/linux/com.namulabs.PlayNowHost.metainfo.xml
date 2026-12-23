@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>@PROJECT_FQDN@</id>
+  <name>PlayNow Host</name>
+  <summary>Stream this computer to your devices</summary>
+  <summary xml:lang="ko">이 컴퓨터의 화면을 내 기기로 보내기</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>@PROJECT_LICENSE@</project_license>
+  <developer id="io.github.kgy9948">
+    <name>NAMU.LABS</name>
+  </developer>
+  <description>
+    <p>
+      PlayNow Host sends the picture and sound of this computer to PlayNow on a phone, tablet or PC, and to any
+      Moonlight client. Mouse, keyboard, touch and gamepads work from the device. Video is encoded by AMD, Intel or
+      NVIDIA graphics, or in software.
+    </p>
+    <p xml:lang="ko">
+      이 컴퓨터의 화면과 소리를 휴대폰 · 태블릿 · PC 의 PlayNow 나 Moonlight 로 보냅니다. 기기에서 마우스 · 키보드 · 터치 ·
+      게임패드로 조작할 수 있고, 영상은 AMD · Intel · NVIDIA 그래픽이나 소프트웨어로 만듭니다.
+    </p>
+    <p>It is a modified version of Apollo and Sunshine, free software under the GNU GPL v3.</p>
+  </description>
+  <url type="homepage">https://kgy9948.github.io/PlayNowHost/</url>
+  <url type="bugtracker">https://github.com/kgy9948/PlayNowHost/issues</url>
+  <url type="vcs-browser">https://github.com/kgy9948/PlayNowHost</url>
+  <launchable type="desktop-id">@PROJECT_FQDN@.desktop</launchable>
+  <provides>
+    <binary>playnowhost</binary>
+  </provides>
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+    <control>touch</control>
+    <control>gamepad</control>
+  </supports>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="@PROJECT_VERSION@" date="@PLAYNOWHOST_RELEASE_DATE@"/>
+  </releases>
+</component>

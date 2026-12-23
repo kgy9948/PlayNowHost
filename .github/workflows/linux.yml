@@ -1,0 +1,61 @@
+# Builds the Linux version. It only makes files to download from the run; publishing a release is done by hand.
+name: Linux
+
+on:
+  push:
+    branches: [linux]
+    paths-ignore: ['**.md']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version (without v)
+        required: true
+        default: 0.1.9
+
+permissions:
+  contents: read
+
+concurrency:
+  group: linux-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {arch: x64, runner: ubuntu-22.04}
+          - {arch: arm64, runner: ubuntu-22.04-arm}
+    name: ${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    env:
+      VERSION: ${{ inputs.version || '0.1.9' }}
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_MAXSIZE: 400M
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Submodules
+        run: packaging/linux/build.sh submodules
+      - name: Dependencies
+        run: packaging/linux/build.sh deps
+      - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25  # v5.1.0
+        with:
+          path: .ccache
+          key: ccache-${{ matrix.arch }}-${{ github.sha }}
+          restore-keys: ccache-${{ matrix.arch }}-
+      - name: Build
+        run: packaging/linux/build.sh build "$VERSION"
+      - name: Package
+        run: packaging/linux/package.sh "$VERSION"
+      - name: Smoke test
+        run: packaging/linux/smoke-test.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: PlayNowHost-linux-${{ matrix.arch }}
+          path: build-linux/dist/*
+          if-no-files-found: error
+          retention-days: 14

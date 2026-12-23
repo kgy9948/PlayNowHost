@@ -16,7 +16,12 @@ option(BUILD_WERROR "Enable -Werror flag." OFF)
 # if this option is set, the build will exit after configuring special package configuration files
 option(SUNSHINE_CONFIGURE_ONLY "Configure special files only, then exit." OFF)
 
-option(SUNSHINE_ENABLE_TRAY "Enable system tray icon." ON)
+# PlayNow Host: no tray icon on Linux by default (it would pull in GTK and appindicator; the web UI shows the status)
+if(UNIX AND NOT APPLE)
+    option(SUNSHINE_ENABLE_TRAY "Enable system tray icon." OFF)
+else()
+    option(SUNSHINE_ENABLE_TRAY "Enable system tray icon." ON)
+endif()
 
 option(SUNSHINE_SYSTEM_WAYLAND_PROTOCOLS "Use system installation of wayland-protocols rather than the submodule." OFF)
 
@@ -25,11 +30,6 @@ if(APPLE)
 else()
     option(BOOST_USE_STATIC "Use static boost libraries." ON)
 endif()
-
-option(CUDA_FAIL_ON_MISSING "Fail the build if CUDA is not found." ON)
-option(CUDA_INHERIT_COMPILE_OPTIONS
-        "When building CUDA code, inherit compile options from the the main project. You may want to disable this if
-        your IDE throws errors about unknown flags after running cmake." ON)
 
 if(UNIX)
     option(SUNSHINE_BUILD_HOMEBREW
@@ -55,7 +55,7 @@ elseif(UNIX)  # Linux
 
     # Linux capture methods
     option(SUNSHINE_ENABLE_CUDA
-            "Enable cuda specific code." ON)
+            "Enable NVENC through CUDA. Uses the driver's libcuda at run time, the CUDA toolkit is not needed." ON)
     option(SUNSHINE_ENABLE_DRM
             "Enable KMS grab if available." ON)
     option(SUNSHINE_ENABLE_VAAPI
@@ -64,4 +64,6 @@ elseif(UNIX)  # Linux
             "Enable building wayland specific code." ON)
     option(SUNSHINE_ENABLE_X11
             "Enable X11 grab if available." ON)
+    option(SUNSHINE_ENABLE_PORTAL
+            "Enable screen capture through the desktop portal and PipeWire (loaded at run time)." ON)
 endif()

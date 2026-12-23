@@ -90,7 +90,7 @@ namespace platf {
     int status;
 
     mic->mic.reset(
-      pa_simple_new(nullptr, "sunshine", pa_stream_direction_t::PA_STREAM_RECORD, source_name.c_str(), "sunshine-record", &ss, &pa_map, &pa_attr, &status)
+      pa_simple_new(nullptr, "PlayNow Host", pa_stream_direction_t::PA_STREAM_RECORD, source_name.c_str(), "playnowhost-record", &ss, &pa_map, &pa_attr, &status)
     );
 
     if (!mic->mic) {
@@ -201,7 +201,7 @@ namespace platf {
       int init() {
         events = std::make_unique<safe::event_t<ctx_event_e>>();
         loop.reset(pa_mainloop_new());
-        ctx.reset(pa_context_new(pa_mainloop_get_api(loop.get()), "sunshine"));
+        ctx.reset(pa_context_new(pa_mainloop_get_api(loop.get()), "PlayNow Host"));
 
         events_cb = std::make_unique<std::function<void(ctx_t::pointer)>>([this](ctx_t::pointer ctx) {
           switch (pa_context_get_state(ctx)) {
@@ -293,9 +293,9 @@ namespace platf {
       }
 
       std::optional<sink_t> sink_info() override {
-        constexpr auto stereo = "sink-sunshine-stereo";
-        constexpr auto surround51 = "sink-sunshine-surround51";
-        constexpr auto surround71 = "sink-sunshine-surround71";
+        constexpr auto stereo = "sink-playnowhost-stereo";
+        constexpr auto surround51 = "sink-playnowhost-surround51";
+        constexpr auto surround71 = "sink-playnowhost-surround71";
 
         auto alarm = safe::make_alarm<int>();
 
@@ -385,6 +385,27 @@ namespace platf {
         }
 
         return std::make_optional(std::move(sink));
+      }
+
+      /** PlayNow: outputs of this computer (name, description), without the silent ones the host makes. */
+      std::vector<std::array<std::string, 2>> output_devices() {
+        std::vector<std::array<std::string, 2>> list;
+        auto alarm = safe::make_alarm<int>();
+        cb_t<pa_sink_info *> f = [&](ctx_t::pointer ctx, const pa_sink_info *sink_info, int eol) {
+          if (!sink_info) {
+            alarm->ring(eol ? 0 : -1);
+            return;
+          }
+          std::string name = sink_info->name;
+          if (!name.starts_with("sink-playnowhost-")) {
+            list.push_back({name, sink_info->description ? sink_info->description : name});
+          }
+        };
+        op_t op {pa_context_get_sink_info_list(ctx.get(), cb<pa_sink_info *>, &f)};
+        if (op) {
+          alarm->wait();
+        }
+        return list;
       }
 
       std::string get_default_sink_name() {
@@ -512,6 +533,15 @@ namespace platf {
       }
     };
   }  // namespace pa
+
+  std::vector<std::array<std::string, 2>> output_devices(std::string &default_name) {
+    pa::server_t server;
+    if (server.init()) {
+      return {};
+    }
+    default_name = server.get_default_sink_name();
+    return server.output_devices();
+  }
 
   std::unique_ptr<audio_control_t> audio_control() {
     auto audio = std::make_unique<pa::server_t>();
