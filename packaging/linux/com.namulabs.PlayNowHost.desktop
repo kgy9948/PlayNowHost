@@ -9,14 +9,14 @@ Comment[ko]=이 컴퓨터의 화면을 휴대폰 · 태블릿 · 다른 컴퓨�
 Exec=playnowhost open
 Icon=playnowhost
 Terminal=false
-Categories=Network;RemoteAccess;Game;
+Categories=Network;RemoteAccess;
 Keywords=stream;moonlight;remote play;gamestream;playnow;
 Actions=Setup;Stop;
 
 [Desktop Action Setup]
 Name=First setup (terminal)
 Name[ko]=처음 설정 (터미널)
-Exec=sh -c "for t in xdg-terminal-exec x-terminal-emulator gnome-terminal konsole xfce4-terminal xterm; do command -v $t >/dev/null || continue; case $t in gnome-terminal) exec $t -- playnowhost setup;; xdg-terminal-exec) exec $t playnowhost setup;; *) exec $t -e playnowhost setup;; esac; done"
+Exec=playnowhost setup --window
 
 [Desktop Action Stop]
 Name=Stop the host

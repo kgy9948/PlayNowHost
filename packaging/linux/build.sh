@@ -111,7 +111,7 @@ TXT
 # what the program may expect from the computer it runs on
 check() {
   local bin=$out/stage/bin/playnowhost bad
-  bad=$(readelf -d "$bin" | sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p' | grep -Ev '^(ld-linux.*|libc|libm|libdl|libpthread|librt|libresolv|libpulse|libpulse-simple|libdrm|libgbm|libva|libva-drm|libva-x11|libX11|libwayland-client|libgio-2\.0|libgobject-2\.0|libglib-2\.0)\.so' || true)
+  bad=$(readelf -d "$bin" | sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p' | grep -Ev '^(ld-linux.*|libc|libm|libmvec|libdl|libpthread|librt|libresolv|libpulse|libpulse-simple|libdrm|libgbm|libva|libva-drm|libva-x11|libX11|libwayland-client|libgio-2\.0|libgobject-2\.0|libglib-2\.0)\.so' || true)
   [ -z "$bad" ] || { echo "unexpected libraries: $bad"; exit 1; }
   local newest; newest=$(objdump -T "$bin" | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -1)
   echo "newest glibc symbol: $newest"

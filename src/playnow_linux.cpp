@@ -689,7 +689,24 @@ namespace playnow::linux_host {
       return r == 0 ? 0 : 1;
     }
 
+    /** From the application menu: the questions need a terminal, so open one. */
+    int setup_window() {
+      static const std::vector<std::vector<std::string>> ways {{"xdg-terminal-exec"}, {"gnome-terminal", "--"}, {"kgx", "--"}, {"konsole", "-e"}, {"xfce4-terminal", "-x"}, {"x-terminal-emulator", "-e"}, {"kitty"}, {"alacritty", "-e"}, {"foot"}, {"xterm", "-e"}};
+      for (auto w : ways) {
+        if (have(w[0])) {
+          // the last line waits, so the answers can still be read
+          w.insert(w.end(), {"sh", "-c", "\"$1\" setup; printf '\\n[Enter] '; read -r x", "sh", self_path()});
+          return run_away(w) ? 0 : 1;
+        }
+      }
+      say(L("No terminal program was found. Run in a terminal: playnowhost setup", "터미널 프로그램을 찾지 못했습니다. 터미널에서 실행하세요: playnowhost setup"));
+      return 1;
+    }
+
     int setup(const std::vector<std::string> &a) {
+      if (std::find(a.begin(), a.end(), "--window") != a.end()) {
+        return setup_window();
+      }
       bool remove = std::find(a.begin(), a.end(), "--remove") != a.end();
       if (remove) {
         say(L("Undo the changes PlayNow Host made on this computer. Settings and paired devices stay.",

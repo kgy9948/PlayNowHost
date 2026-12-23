@@ -163,7 +163,7 @@ make_appimage() {
 
   # used only when the computer does not have them, see AppRun
   ldd "$stage/bin/playnowhost" | awk '$2 == "=>" && $3 ~ /^\// {print $1, $3}' | while read -r lib path; do
-    case $lib in libc.so.*|libm.so.*|libdl.so.*|libpthread.so.*|librt.so.*|libresolv.so.*|ld-linux*|libgcc_s.so.*) continue ;; esac
+    case $lib in libc.so.*|libm.so.*|libmvec.so.*|libdl.so.*|libpthread.so.*|librt.so.*|libresolv.so.*|ld-linux*|libgcc_s.so.*) continue ;; esac
     install -Dm644 "$(readlink -f "$path")" "$d/usr/lib/fallback/$lib/$lib"
     mkdir -p "$d/usr/share/doc/playnowhost/third-party"
     local pkg; pkg=$(dpkg -S "$(readlink -f "$path")" 2>/dev/null | head -1 | cut -d: -f1) || true
