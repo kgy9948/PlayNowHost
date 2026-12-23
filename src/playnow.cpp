@@ -203,6 +203,8 @@ namespace playnow {
       wchar_t self[MAX_PATH] {};
       if (GetModuleFileNameW(nullptr, self, MAX_PATH)) {
         candidates.emplace_back(fs::path(self).parent_path().parent_path() / L"PlayNow.exe");
+        // … or inside PlayNow Stream (<PlayNow Stream>\Host), which matches the resolution but has no console home
+        candidates.emplace_back(fs::path(self).parent_path().parent_path() / L"PlayNowStream.exe");
       }
     }
 
@@ -252,6 +254,11 @@ namespace playnow {
     }
 #endif
     return {};
+  }
+
+  bool has_home(const std::string &exe) {
+    auto e = lower(exe);
+    return e.size() >= 11 && e.compare(e.size() - 11, 11, "playnow.exe") == 0;
   }
 
   void augment(std::vector<config::prep_cmd_t> &prep_cmds, std::vector<std::string> &detached,
@@ -304,7 +311,7 @@ namespace playnow {
       BOOST_LOG(info) << "PlayNow: matching host resolution to the client"sv;
     }
 
-    bool open_home = is_playnow_app || settings.home_mode == "always" || (settings.home_mode == "desktop" && desktop_like);
+    bool open_home = has_home(exe) && (is_playnow_app || settings.home_mode == "always" || (settings.home_mode == "desktop" && desktop_like));
     if (open_home) {
       detached.push_back(quote(exe) + " --home");
       BOOST_LOG(info) << "PlayNow: opening the PlayNow console home"sv;
@@ -321,7 +328,8 @@ namespace playnow {
   }
 
   bool is_playnow_cmd(const std::string &cmd) {
-    return lower(cmd).find("playnow.exe") != std::string::npos;
+    auto c = lower(cmd);
+    return c.find("playnow.exe") != std::string::npos || c.find("playnowstream.exe") != std::string::npos;
   }
 
   void session_started(const std::string &app_name, const std::string &client_name, int width, int height, int fps, bool hdr, bool virtual_display) {
@@ -892,7 +900,7 @@ namespace playnow {
       }
       if (!app && ec) app = true;   // cannot look (no access): let Windows decide
       if (!app) return "the Xbox app is not installed";
-      if (find_exe().empty()) return "needs PlayNow for Windows";
+      if (!has_home(find_exe())) return "needs PlayNow for Windows";
       return {};
 #else
       return "Windows only";
@@ -968,7 +976,7 @@ namespace playnow {
     auto xbox = xbox_missing();
     auto pn = find_exe();
     return nlohmann::json::array({
-      {{"id", "playnow"}, {"app", "PlayNow"}, {"available", true}, {"reason", pn.empty() ? "PlayNow for Windows is not installed: opens the desktop" : ""}},
+      {{"id", "playnow"}, {"app", "PlayNow"}, {"available", true}, {"reason", !has_home(pn) ? "PlayNow for Windows is not installed: opens the desktop" : ""}},
       {{"id", "steam"}, {"app", "Steam Big Picture"}, {"available", !steam.empty()}, {"reason", steam.empty() ? "Steam is not installed" : ""}},
       {{"id", "xbox"}, {"app", "Xbox"}, {"available", xbox.empty()}, {"reason", xbox}},
       {{"id", "desktop"}, {"app", "Desktop"}, {"available", true}, {"reason", ""}},

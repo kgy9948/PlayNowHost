@@ -45,6 +45,9 @@ namespace playnow {
   /** Full path to PlayNow.exe, or empty when PlayNow PC is not installed. */
   std::string find_exe();
 
+  /** Whether that program has a console home to open (PlayNow does; PlayNow Stream only streams). */
+  bool has_home(const std::string &exe);
+
   /**
    * Add PlayNow commands to an app that is about to launch.
    * @param prep_cmds The app's prep commands (a resolution prep command is put first).

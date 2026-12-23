@@ -368,6 +368,17 @@ namespace nvhttp {
 
   void add_authorized_client(const p_named_cert_t& named_cert_p) {
     client_t &client = client_root;
+    // The same device pairing again replaces its old entry (two entries with one certificate: the older one, with its
+    // older permissions, kept winning). It keeps its id and never loses permissions it already had.
+    for (auto it = client.named_devices.begin(); it != client.named_devices.end();) {
+      if ((*it)->cert == named_cert_p->cert) {
+        named_cert_p->uuid = (*it)->uuid;
+        named_cert_p->perm = (PERM) ((uint32_t) named_cert_p->perm | (uint32_t) (*it)->perm);
+        it = client.named_devices.erase(it);
+      } else {
+        ++it;
+      }
+    }
     client.named_devices.push_back(named_cert_p);
 
 #if defined SUNSHINE_TRAY && SUNSHINE_TRAY >= 1
@@ -637,9 +648,6 @@ namespace nvhttp {
       named_cert_p->allow_client_commands = true;
       named_cert_p->always_use_virtual_display = false;
 
-      auto it = map_id_sess.find(client.uniqueID);
-      map_id_sess.erase(it);
-
       add_authorized_client(named_cert_p);
     } else {
       tree.put("root.paired", 0);
@@ -748,7 +756,9 @@ namespace nvhttp {
         sess.client.cert = util::from_hex_vec(get_arg(args, "clientcert"), true);
 
         BOOST_LOG(debug) << sess.client.cert;
-        auto ptr = map_id_sess.emplace(sess.client.uniqueID, std::move(sess)).first;
+        // A new attempt replaces an unfinished one (after a wrong PIN the old one stayed here and the next try hung)
+        auto id = sess.client.uniqueID;
+        auto ptr = map_id_sess.insert_or_assign(id, std::move(sess)).first;
 
         ptr->second.async_insert_pin.salt = std::move(get_arg(args, "salt"));
 
@@ -904,7 +914,7 @@ namespace nvhttp {
     tree.put("root.hostname", config::nvhttp.sunshine_name);
     // PlayNow Host: let PlayNow Android recognise this host and whether PlayNow PC is installed
     tree.put("root.PlayNowHost", 1);
-    tree.put("root.PlayNowAvailable", playnow::find_exe().empty() ? 0 : 1);
+    tree.put("root.PlayNowAvailable", playnow::has_home(playnow::find_exe()) ? 1 : 0);
 
     tree.put("root.appversion", VERSION);
     tree.put("root.GfeVersion", GFE_VERSION);
@@ -1095,6 +1105,7 @@ namespace nvhttp {
       auto should_hide_inactive_apps = config::input.enable_input_only_mode && current_appid > 0 && current_appid != proc::input_only_app_id;
 
       auto app_list = proc::proc.get_apps();
+      const bool home = playnow::has_home(playnow::find_exe());
 
       bool enable_legacy_ordering = config::sunshine.legacy_ordering && named_cert_p->enable_legacy_ordering;
       size_t bits;
@@ -1117,6 +1128,11 @@ namespace nvhttp {
           if (appid == proc::terminate_app_id) {
             continue;
           }
+        }
+
+        // "PlayNow" opens the console home; without it (PlayNow Stream, or neither installed) the entry would do nothing
+        if (!home && app.name == "PlayNow" && app.cmd.empty() && app.detached.empty()) {
+          continue;
         }
 
         std::string app_name;
