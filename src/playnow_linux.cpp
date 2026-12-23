@@ -745,20 +745,23 @@ namespace playnow::linux_host {
               "참고: sudo 없이 실행하세요. 비밀번호는 필요한 단계에서만 묻고, 로그인할 때 시작은 내 계정에 설정됩니다."));
         return 2;
       }
-      step_input(1, false);
+      int step = 0;
+      step_input(++step, false);
       if (!assume_yes || std::find(a.begin(), a.end(), "--kms") != a.end()) {
-        step_kms(2);
+        step_kms(++step);
       }
-      step_firewall(3);
+      if (!firewall().empty()) {
+        step_firewall(++step);
+      }
 
-      say("\n4. "s + L("Sign-in for the settings page", "설정 화면 로그인"));
+      say("\n" + std::to_string(++step) + ". " + L("Sign-in for the settings page", "설정 화면 로그인"));
       if (login_exists()) {
         say(L("  Already made.", "  이미 만들었습니다."));
       } else if (terminal() && ask(L("  Make it now? (or later in the browser)", "  지금 만들까요? (나중에 브라우저에서 만들어도 됩니다)"), true)) {
         set_login("", "");
       }
 
-      say("\n5. "s + L("Start at sign-in, start again after a crash", "로그인할 때 시작 · 문제가 생기면 다시 시작"));
+      say("\n" + std::to_string(++step) + ". " + L("Start at sign-in, start again after a crash", "로그인할 때 시작 · 문제가 생기면 다시 시작"));
       // after "direct capture" the copy in /opt is the one to start
       auto sys = fs::path(SYSTEM_PREFIX) / "bin/playnowhost";
       std::error_code ec;

@@ -898,7 +898,8 @@ namespace playnow::p2p {
           if (!end || dead || ending.exchange(true)) {
             return;
           }
-          // both sides are done: let the writer hand over what is left, then close
+          // both sides are done: free the place at once (at most 64 connections), let the writer hand over what is left
+          t.forget(sid);
           std::thread([self = shared_from_this(), tun = t.shared_from_this()] {
             for (int i = 0; i < 50 && self->out_bytes > 0; i++) {
               std::this_thread::sleep_for(20ms);

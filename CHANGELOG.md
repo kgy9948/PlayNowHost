@@ -9,7 +9,7 @@
   - 로그인할 때 시작하고, 문제가 생기면 저절로 다시 시작합니다.
   - 연결 코드(P2P)가 호스트에 들어 있어, 집 밖의 PlayNow 안드로이드 · PlayNow Stream 에서 바로 연결합니다.
   - 설정 화면이 Linux 에 맞게 바뀌고, 없는 기능은 보이지 않습니다. 새 버전 확인과 설치도 설정 화면에서 합니다.
-- 설정 화면이 3초마다 다시 그려지면서 선택한 글이 풀리던 문제를 고쳤습니다.
+- 설정 화면이 3초마다 다시 그려지면서 선택한 글이 풀리던 문제와, 바꾼 것이 없는데도 저장 막대가 보이던 문제를 고쳤습니다.
 
 ---
 
@@ -20,7 +20,7 @@
   - Starts when you sign in and starts again after a crash.
   - The connection code (P2P) is built in, so PlayNow for Android and PlayNow Stream connect from outside right away.
   - The settings page fits Linux, hides what does not exist there, and looks for and installs new versions.
-- The settings page no longer drops selected text every three seconds.
+- The settings page no longer drops selected text every three seconds, and the save bar only shows when something changed.
 
 ## 0.1.8
 

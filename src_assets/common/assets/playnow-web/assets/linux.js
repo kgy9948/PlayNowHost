@@ -10,10 +10,10 @@ window.PNH_LINUX = {
 
     pc_title: ['This computer', '이 컴퓨터'],
     capture: ['Screen capture', '화면 읽기'],
-    cap_wlr: ['Wayland (wlroots)', 'Wayland (wlroots)'],
+    cap_wlr: ['Wayland', 'Wayland'],
     cap_kms: ['Direct (KMS)', '직접 읽기 (KMS)'],
     cap_x11: ['X11', 'X11'],
-    cap_portal: ['Desktop portal (PipeWire)', '데스크톱 포털 (PipeWire)'],
+    cap_portal: ['Desktop portal', '데스크톱 포털'],
     cap_none: ['Not possible yet', '아직 안 됨'],
     cap_none_help: ['No screen was found. Sign in to the desktop on this computer, or run “playnowhost setup” in a terminal and turn on direct capture.', '화면을 찾지 못했습니다. 이 컴퓨터에서 데스크톱에 로그인하거나, 터미널에서 “playnowhost setup” 을 실행해 화면 직접 읽기를 켜세요.'],
     cap_portal_help: ['The desktop asks on this computer’s screen which display to share the first time a device connects.', '기기가 처음 연결할 때, 어떤 화면을 보낼지 이 컴퓨터 화면에서 물어봅니다.'],
@@ -21,7 +21,7 @@ window.PNH_LINUX = {
     enc_software: ['Software (CPU)', '소프트웨어 (CPU)'],
     enc_none: ['None works yet', '아직 없음'],
     enc_sw_help: ['No hardware encoder was usable. AMD and Intel need the VAAPI driver of your distribution, NVIDIA its own driver.', '그래픽 카드의 인코더를 쓸 수 없습니다. AMD · Intel 은 배포판의 VAAPI 드라이버, NVIDIA 는 전용 드라이버가 필요합니다.'],
-    input_dev: ['Mouse, keyboard, touch, gamepad', '마우스 · 키보드 · 터치 · 게임패드'],
+    input_dev: ['Control from devices', '기기에서 조작'],
     input_help: ['Devices can only watch until this account may create input devices. Run this in a terminal, then sign out and in:', '이 계정이 입력 장치를 만들 수 있게 해야 기기에서 조작할 수 있습니다. 터미널에서 실행한 뒤 다시 로그인하세요:'],
     vd_none: ['Virtual displays are only available on Windows. The picture is scaled to the device instead.', '가상 디스플레이는 Windows 에서만 됩니다. 대신 화면을 기기 크기에 맞춰 줄이거나 늘립니다.'],
 

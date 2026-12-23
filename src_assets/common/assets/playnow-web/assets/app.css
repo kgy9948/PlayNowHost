@@ -153,4 +153,7 @@ input:focus, select:focus, textarea:focus { border-color: var(--focus); outline:
 
 /* commands and codes to copy */
 .cmd { display: inline-block; margin-top: 6px; padding: 4px 9px; border-radius: 8px; background: var(--bg2); border: 1px solid var(--line); font-family: var(--mono); font-size: 13px; user-select: all; overflow-wrap: anywhere; }
-.code { font: 700 17px/1.6 var(--mono); letter-spacing: .04em; margin: 10px 0 4px; user-select: all; overflow-wrap: anywhere; }
+.code { font: 700 15px/1.6 var(--mono); letter-spacing: .04em; margin: 10px 0 4px; user-select: all; overflow-wrap: anywhere; }
+.kv .pill { white-space: nowrap; }
+.kv.pills { grid-template-columns: minmax(0, 1fr) auto; }
+[hidden] { display: none !important; }

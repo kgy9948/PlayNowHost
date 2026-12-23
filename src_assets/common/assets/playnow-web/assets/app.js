@@ -242,11 +242,11 @@
   function cardComputer(l) {
     var cap = l.capture || '', enc = l.encoder || '';
     return h('section', { class: 'card' }, h('h2', { text: t('pc_title') }),
-      h('dl', { class: 'kv' },
+      h('dl', { class: 'kv pills' },
         h('dt', { text: t('capture') }), h('dd', null, h('span', { class: 'pill ' + (cap ? 'ok' : 'warn'), text: t('cap_' + (cap || 'none')) })),
         h('dt', { text: t('encoder') }), h('dd', null, h('span', { class: 'pill ' + (enc ? 'ok' : 'warn'), text: enc === 'software' ? t('enc_software') : enc ? { vaapi: 'VAAPI', nvenc: 'NVENC' }[enc] || enc : t('enc_none') })),
         h('dt', { text: t('input_dev') }), h('dd', null, h('span', { class: 'pill ' + (l.uinput ? 'ok' : 'warn'), text: l.uinput ? t('yes') : t('no') }))),
-      !l.uinput ? h('div', { class: 'issue' }, h('div', { class: 'fix', text: t('input_help') }), cmd('playnowhost setup')) : null,
+      !l.uinput ? h('div', { class: 'issue' }, h('div', { class: 'fix', text: t('input_help') }), cmd(l.package === 'appimage' ? './PlayNowHost-*.AppImage setup' : 'playnowhost setup')) : null,
       !cap ? h('div', { class: 'issue' }, h('div', { class: 'fix', text: t('cap_none_help') })) : null,
       cap === 'portal' ? h('p', { class: 'muted small', text: t('cap_portal_help') }) : null,
       cap && enc === 'software' ? h('p', { class: 'muted small', text: t('enc_sw_help') }) : null);
