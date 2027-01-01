@@ -1,5 +1,19 @@
 # 변경 내역 · Changelog
 
+## 0.1.11
+
+- **안전 업데이트입니다. 꼭 업데이트해 주세요.** 설정 페이지를 같은 네트워크의 다른 사람이 열 수 있던 문제를 막았습니다.
+- 설정 페이지는 기본으로 이 PC 에서만 열립니다. 다른 기기에서도 열려면 이 PC 에서 비밀번호를 정한 뒤 `네트워크 → 이 페이지를 열 수 있는 곳` 을 바꾸세요. 이미 직접 고른 값은 그대로입니다.
+- 비밀번호를 여러 번 틀리면 잠시 기다려야 다시 시도할 수 있습니다.
+- 기기 연결(PIN): 두 기기가 동시에 연결을 요청하면 둘 다 거절합니다. 한 기기씩 다시 시도하세요. 연결해 둔 기기는 그대로 쓸 수 있습니다.
+
+---
+
+- **Security update, please install it.** The settings page could be opened by others in the same network.
+- The settings page now opens only on this PC by default. To open it from other devices, set a password on this PC first, then change `Network → Who can open this page`. A value you chose yourself is kept.
+- After several wrong passwords you have to wait before trying again.
+- Pairing (PIN): if two devices ask at the same moment, both are refused. Try again one at a time. Devices you already paired keep working.
+
 ## 0.1.10
 
 - **설정 화면의 모양을 고를 수 있습니다.** 자동 · 심플 라이트 · 심플 다크에 라이트 플러스 · 다크 플러스(팔레트 24가지, 직접 만들기, 공유 코드)와 배치까지 다른 클로드 에디션이 생겼습니다. `스트리밍 설정 → 화면 모양` 에 있고, 고른 모양은 그 브라우저에만 저장됩니다.

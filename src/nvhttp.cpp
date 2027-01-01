@@ -6,8 +6,10 @@
 #define BOOST_BIND_GLOBAL_PLACEHOLDERS
 
 // standard includes
+#include <algorithm>
 #include <filesystem>
 #include <format>
+#include <mutex>
 #include <string>
 #include <utility>
 #include <string>
@@ -149,6 +151,22 @@ namespace nvhttp {
 
   // uniqueID, session
   std::unordered_map<std::string, pair_session_t> map_id_sess;
+  // The PIN arrives on the settings page's thread, the requests on two others
+  std::recursive_mutex pair_mutex;
+  int otp_wrong = 0;
+
+  /** Forget old requests, keep one waiting request per address and a small number in total. */
+  void tidy_pair_sessions(const std::string &address) {
+    auto now = std::chrono::steady_clock::now();
+    std::erase_if(map_id_sess, [&](const auto &x) {
+      return now - x.second.since > 5min || (x.second.last_phase == PAIR_PHASE::NONE && x.second.address == address);
+    });
+    while (map_id_sess.size() >= 16) {
+      map_id_sess.erase(std::min_element(map_id_sess.begin(), map_id_sess.end(), [](const auto &a, const auto &b) {
+        return a.second.since < b.second.since;
+      }));
+    }
+  }
   client_t client_root;
   std::atomic<uint32_t> session_id_counter;
 
@@ -712,6 +730,7 @@ namespace nvhttp {
   template <class T>
   void pair(std::shared_ptr<typename SimpleWeb::ServerBase<T>::Response> response, std::shared_ptr<typename SimpleWeb::ServerBase<T>::Request> request) {
     print_req<T>(request);
+    std::lock_guard pair_lock {pair_mutex};
 
     pt::ptree tree;
 
@@ -754,6 +773,13 @@ namespace nvhttp {
         sess.client.uniqueID = std::move(uniqID);
         sess.client.name = std::move(deviceName);
         sess.client.cert = util::from_hex_vec(get_arg(args, "clientcert"), true);
+        sess.address = net::addr_to_normalized_string(request->remote_endpoint().address());
+        if (get_arg(args, "salt").size() < 32 || sess.client.cert.size() > 16384 || sess.client.uniqueID.size() > 128 || sess.client.name.size() > 256) {
+          tree.put("root.<xmlattr>.status_code", 400);
+          tree.put("root.<xmlattr>.status_message", "Invalid pairing request");
+          return;
+        }
+        tidy_pair_sessions(sess.address);
 
         BOOST_LOG(debug) << sess.client.cert;
         // A new attempt replaces an unfinished one (after a wrong PIN the old one stayed here and the next try hung)
@@ -785,6 +811,11 @@ namespace nvhttp {
               otp_passphrase.clear();
               otp_device_name.clear();
               return;
+            }
+            if (++otp_wrong >= 5) {   // no endless guessing
+              one_time_pin.clear();
+              otp_passphrase.clear();
+              otp_device_name.clear();
             }
           }
 
@@ -841,9 +872,23 @@ namespace nvhttp {
   }
 
   bool pin(std::string pin, std::string name) {
+    std::lock_guard pair_lock {pair_mutex};
     playnow::pairing(false);
     pt::ptree tree;
-    if (map_id_sess.empty()) {
+    // Only requests that wait for a PIN. If two devices ask at once nobody gets it: both have to start again with a new PIN.
+    std::erase_if(map_id_sess, [](const auto &x) {
+      return std::chrono::steady_clock::now() - x.second.since > 5min;
+    });
+    auto waits = [](const auto &x) {
+      return x.second.last_phase == PAIR_PHASE::NONE;
+    };
+    auto waiting = std::find_if(map_id_sess.begin(), map_id_sess.end(), waits);
+    if (waiting == map_id_sess.end()) {
+      return false;
+    }
+    if (std::count_if(map_id_sess.begin(), map_id_sess.end(), waits) > 1) {
+      BOOST_LOG(warning) << "Pairing: several devices asked at the same time, all of them were refused. Try again with one device."sv;
+      std::erase_if(map_id_sess, waits);
       return false;
     }
 
@@ -866,7 +911,7 @@ namespace nvhttp {
       return false;
     }
 
-    auto &sess = std::begin(map_id_sess)->second;
+    auto &sess = waiting->second;
     getservercert(sess, tree, pin);
 
     if (!name.empty()) {
@@ -1979,6 +2024,8 @@ namespace nvhttp {
       return "";
     }
 
+    std::lock_guard pair_lock {pair_mutex};
+    otp_wrong = 0;
     one_time_pin = crypto::rand_alphabet(4, "0123456789"sv);
     otp_passphrase = passphrase;
     otp_device_name = deviceName;

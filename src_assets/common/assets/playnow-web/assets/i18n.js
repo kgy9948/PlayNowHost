@@ -115,6 +115,7 @@ window.PNH_STRINGS = {
   done: ['Done', '완료'],
 
   login: ['Sign in', '로그인'], username: ['Username', '사용자 이름'], password: ['Password', '비밀번호'],
+  login_wait: ['Too many wrong tries. Try again in {0} seconds.', '여러 번 틀렸습니다. {0}초 뒤에 다시 해 보세요.'],
   login_fail: ['Wrong username or password.', '사용자 이름 또는 비밀번호가 틀렸습니다.'],
   welcome: ['Welcome to PlayNow Host', 'PlayNow Host 에 오신 것을 환영합니다'],
   welcome_sub: ['Create the account that protects this page. Devices pair separately with a PIN.', '이 페이지를 보호할 계정을 만드세요. 기기는 PIN 으로 따로 페어링합니다.'],

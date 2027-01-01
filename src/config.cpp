@@ -540,7 +540,7 @@ namespace config {
   };
 
   nvhttp_t nvhttp {
-    "lan",  // origin web manager
+    "pc",  // origin web manager: other devices only after the user allows it
 
     PRIVATE_KEY_FILE,
     CERTIFICATE_FILE,

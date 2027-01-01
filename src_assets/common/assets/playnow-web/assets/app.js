@@ -576,7 +576,7 @@
       ['port', NUM, '47989', null, 'Base port (others are offsets from it)', '기본 포트 (다른 포트는 여기서 계산)'],
       ['address_family', SEL, 'ipv4', [['ipv4', 'IPv4'], ['both', 'IPv4 + IPv6']], 'IP versions', 'IP 버전'],
       ['upnp', B, 'false', null, 'Open router ports automatically (UPnP) for streaming outside home', '집 밖 스트리밍용 공유기 포트 자동 열기 (UPnP)'],
-      ['origin_web_ui_allowed', SEL, 'lan', [['pc', 'This PC only'], ['lan', 'Home network'], ['wan', 'Anywhere']], 'Who can open this page', '이 페이지를 열 수 있는 곳'],
+      ['origin_web_ui_allowed', SEL, 'pc', [['pc', 'This PC only'], ['lan', 'Home network'], ['wan', 'Anywhere']], 'Who can open this page', '이 페이지를 열 수 있는 곳'],
       ['external_ip', TXT, '', null, 'Public IP to advertise (empty = automatic)', '알릴 공인 IP (비우면 자동)'],
       ['lan_encryption_mode', SEL, '0', [['0', 'Off'], ['1', 'When supported'], ['2', 'Required']], 'Encryption at home', '집 안 암호화'],
       ['wan_encryption_mode', SEL, '1', [['0', 'Off'], ['1', 'When supported'], ['2', 'Required']], 'Encryption outside home', '집 밖 암호화'],
@@ -741,10 +741,11 @@
     return authCard('PlayNow Host', null, [u, p], t('login'), function () {
       fetch('/api/login', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: u.value, password: p.value }) })
         .then(function (r) {
+          if (r.status === 429) return r.json().then(function (j) { toast(t('login_wait').replace('{0}', j.wait), true); p.value = ''; });
           if (!r.ok) throw new Error();
           var redir = new URLSearchParams(location.search).get('redir') || '/';
           if (redir.indexOf('.') === 0) redir = redir.slice(1);
-          if (redir.charAt(0) !== '/' || redir.indexOf('//') === 0) redir = '/';
+          if (redir.charAt(0) !== '/' || redir.indexOf('//') === 0 || redir.indexOf('\\') >= 0) redir = '/';
           location.href = redir;
         }).catch(function () { toast(t('login_fail'), true); p.value = ''; p.focus(); });
     });

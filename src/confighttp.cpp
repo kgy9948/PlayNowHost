@@ -10,6 +10,7 @@
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <map>
 #include <set>
 #include <sstream>
 #include <thread>
@@ -73,6 +74,61 @@ namespace confighttp {
   // SESSION COOKIE
   std::string sessionCookie;
   static std::chrono::time_point<std::chrono::steady_clock> cookie_creation_time;
+
+  static std::string header_of(const req_https_t &request, const char *name) {
+    auto it = request->header.find(name);
+    return it == request->header.end() ? std::string {} : boost::algorithm::to_lower_copy(it->second);
+  }
+
+  /** "https://name:port/…" or "name:port" -> "name" */
+  static std::string host_part(std::string s) {
+    if (auto p = s.find("://"); p != std::string::npos) s = s.substr(p + 3);
+    s = s.substr(0, s.find('/'));
+    if (!s.empty() && s[0] == '[') return s.substr(1, s.find(']') - 1);
+    return s.substr(0, s.find(':'));
+  }
+
+  /**
+   * @brief Requests sent by other web pages in the user's browser are refused.
+   * @param local Only this PC may use the page: then the name in the address bar must be this PC too.
+   */
+  static bool same_site(const req_https_t &request, bool local) {
+    auto host = host_part(header_of(request, "host"));
+    if (request->method != "GET") {
+      if (header_of(request, "sec-fetch-site") == "cross-site") return false;
+      if (auto origin = header_of(request, "origin"); !origin.empty() && host_part(origin) != host) return false;
+    }
+    if (!local || host.empty() || host == "localhost" || host == "::1" || host.starts_with("127.")) return true;
+    return host == boost::algorithm::to_lower_copy(platf::get_host_name());
+  }
+
+  // ── Wrong logins: each address waits longer and longer, and many wrong ones together stop all other devices for a while ──
+  struct tries_t {
+    int wrong = 0;
+    std::chrono::steady_clock::time_point until {}, last {};
+  };
+  static std::map<std::string, tries_t> login_tries;
+  static tries_t login_all;
+
+  /** @return seconds to wait, 0 = may try now */
+  static long login_wait(const std::string &address, bool pc) {
+    auto now = std::chrono::steady_clock::now();
+    auto until = pc ? now : login_all.until;
+    if (auto it = login_tries.find(address); it != login_tries.end()) until = std::max(until, it->second.until);
+    return until <= now ? 0 : static_cast<long>(std::chrono::duration_cast<std::chrono::seconds>(until - now).count()) + 1;
+  }
+  static void login_failed(const std::string &address, bool pc) {
+    auto now = std::chrono::steady_clock::now();
+    std::erase_if(login_tries, [&](const auto &x) { return now - x.second.last > 1h; });
+    if (login_tries.size() > 1000) login_tries.erase(login_tries.begin());
+    auto count = [&](tries_t &t, int free) {
+      if (now - t.last > 1h) t.wrong = 0;
+      t.last = now;
+      if (++t.wrong >= free) t.until = now + std::min<std::chrono::seconds>(15min, 30s * (1 << std::min(t.wrong - free, 5)));
+    };
+    count(login_tries[address], 5);
+    if (!pc) count(login_all, 20);
+  }
 
   /**
    * @brief Log the request details.
@@ -169,9 +225,13 @@ namespace confighttp {
   bool checkIPOrigin(resp_https_t response, req_https_t request) {
     auto address = net::addr_to_normalized_string(request->remote_endpoint().address());
     auto ip_type = net::from_address(address);
-    if (ip_type > http::origin_web_ui_allowed) {
+    // Without a password the page is only for this PC, whatever the setting says.
+    auto allowed = config::sunshine.username.empty() ? net::PC : http::origin_web_ui_allowed;
+    if (ip_type > allowed || !same_site(request, ip_type == net::PC && allowed == net::PC)) {
       BOOST_LOG(info) << "Web UI: ["sv << address << "] -- denied"sv;
-      response->write(SimpleWeb::StatusCode::client_error_forbidden);
+      response->write(SimpleWeb::StatusCode::client_error_forbidden,
+                      config::sunshine.username.empty() ? "Open this page on the PC itself first and set a password. / 먼저 그 PC 에서 이 페이지를 열어 비밀번호를 정하세요." : "This page is not open to this device. / 이 기기에는 열려 있지 않은 페이지입니다.",
+                      {{"Content-Type", "text/plain; charset=utf-8"}, {"X-Frame-Options", "DENY"}});
       return false;
     }
     return true;
@@ -450,6 +510,9 @@ namespace confighttp {
    */
   void getWelcomePage(resp_https_t response, req_https_t request) {
     print_req(request);
+    if (!checkIPOrigin(response, request)) {
+      return;
+    }
 
     if (!config::sunshine.username.empty()) {
       send_redirect(response, request, "/");
@@ -1183,7 +1246,7 @@ namespace confighttp {
    * @api_examples{/api/password| POST| {"currentUsername":"admin","currentPassword":"admin","newUsername":"admin","newPassword":"admin","confirmNewPassword":"admin"}}
    */
   void savePassword(resp_https_t response, req_https_t request) {
-    if ((!config::sunshine.username.empty() && !authenticate(response, request)) || !validateContentType(response, request, "application/json"))
+    if (!(config::sunshine.username.empty() ? checkIPOrigin(response, request) : authenticate(response, request)) || !validateContentType(response, request, "application/json"))
       return;
     print_req(request);
     std::vector<std::string> errors;
@@ -1658,7 +1721,18 @@ namespace confighttp {
       return;
     }
 
+    auto address = net::addr_to_normalized_string(request->remote_endpoint().address());
+    bool pc = net::from_address(address) == net::PC;
+    if (config::sunshine.username.empty()) {   // no password yet: there is nothing to log in to
+      response->write(SimpleWeb::StatusCode::client_error_unauthorized);
+      return;
+    }
+    if (auto wait = login_wait(address, pc)) {
+      response->write(SimpleWeb::StatusCode::client_error_too_many_requests, nlohmann::json {{"wait", wait}}.dump(), {{"Content-Type", "application/json"}, {"Retry-After", std::to_string(wait)}});
+      return;
+    }
     auto fg = util::fail_guard([&]{
+      login_failed(address, pc);
       response->write(SimpleWeb::StatusCode::client_error_unauthorized);
     });
 
@@ -1671,6 +1745,7 @@ namespace confighttp {
       std::string hash = util::hex(crypto::hash(password + config::sunshine.salt)).to_string();
       if (!boost::iequals(username, config::sunshine.username) || hash != config::sunshine.password)
         return;
+      login_tries.erase(address);
       std::string sessionCookieRaw = crypto::rand_alphabet(64);
       sessionCookie = util::hex(crypto::hash(sessionCookieRaw + config::sunshine.salt)).to_string();
       cookie_creation_time = std::chrono::steady_clock::now();
